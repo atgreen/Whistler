@@ -4,6 +4,11 @@
 
 (in-package #:whistler/loader)
 
+(defvar *loader-verbose* nil
+  "When true, `load-bpf-object' narrates map creation and program loading
+   on *standard-output*. Off by default — loading is a library operation,
+   not a report.")
+
 ;;; ========== BPF object ==========
 
 (defstruct bpf-object
@@ -71,6 +76,10 @@
 
     ;; Step 1: Create all maps
     (prepare-map-fds map-infos map-replacements)
+    (when *loader-verbose*
+      (dolist (m map-infos)
+        (format t "Created map ~a: fd=~d type=~d~%"
+                (map-info-name m) (map-info-fd m) (map-info-type m))))
 
     ;; Build map-name → fd alist for relocation patching
     (let ((map-fds (mapcar (lambda (m) (cons (map-info-name m) (map-info-fd m)))
@@ -124,8 +133,9 @@
                  (fd (load-program insns prog-type license
                                    :expected-attach-type eat
                                    :attach-btf-id btf-id)))
-            (format t "Loaded ~a: ~d insns, fd=~d, section=~a~%"
-                    prog-name (/ (length insns) 8) fd sec-name)
+            (when *loader-verbose*
+              (format t "Loaded ~a: ~d insns, fd=~d, section=~a~%"
+                      prog-name (/ (length insns) 8) fd sec-name))
             (push (make-prog-info :name prog-name
                                   :section-name sec-name
                                   :type prog-type

@@ -14,6 +14,7 @@
    #:encode-int-key #:decode-int-value
    #:with-bpf-object #:open-bpf-object #:load-bpf-object #:close-bpf-object
    #:pin-bpf-object #:open-pinned-object
+   #:*loader-verbose*
    ;; Accessors
    #:bpf-object-map #:bpf-object-prog #:prog-info-fd #:prog-info-name
    #:prog-test-run
