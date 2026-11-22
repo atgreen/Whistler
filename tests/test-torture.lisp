@@ -1352,6 +1352,57 @@
 
 ;;; ========== Summary ==========
 
+;;; ========== sockops ==========
+
+(defmacro torture-verify-source (source)
+  "Compile the complete Whistler SOURCE; with CAP_BPF, the kernel must
+   load it."
+  `(let ((source ,source)
+         (lisp-path (torture-tmpfile ".lisp"))
+         (elf-path (torture-tmpfile ".bpf.o")))
+     (unwind-protect
+          (progn
+            (with-open-file (f lisp-path :direction :output :if-exists :supersede)
+              (write-string source f))
+            (finishes (whistler::compile-file* lisp-path elf-path)))
+       (when (probe-file lisp-path) (delete-file lisp-path))
+       (when (probe-file elf-path) (delete-file elf-path)))
+     (cl:incf *torture-compiled*)
+     (when (has-cap-bpf-p)
+       (multiple-value-bind (ok log) (verify-elf-source source)
+         (is-true ok (format nil "Verifier rejected program:~%~a" log))
+         (when ok (cl:incf *torture-verified*))))))
+
+(test torture-sockops-sets-the-initial-window
+  "The reporter's case: bpf_setsockopt is only allowed for sock_ops
+   programs, so this loads only if the program type is right."
+  (torture-verify-source
+   "(in-package #:whistler)
+    (defprog set-iw (:type :sock-ops)
+      (when (= (ctx op) BPF_SOCK_OPS_ACTIVE_ESTABLISHED_CB)
+        (let ((iw 10))
+          (declare (type u32 iw))
+          (setsockopt (ctx-ptr) SOL_TCP TCP_BPF_IW (stack-addr iw) 4)))
+      1)"))
+
+(test torture-sockops-reads-and-replies
+  "Fields beyond the original static table, and a write to reply."
+  (torture-verify-source
+   "(in-package #:whistler)
+    (defmap rtts :type :hash :key-size 4 :value-size 4 :max-entries 64)
+    (defprog rtt (:type :sock-ops)
+      (if (= (ctx op) BPF_SOCK_OPS_TIMEOUT_INIT)
+          (setf (ctx reply) 200)
+          (setf (getmap rtts (ctx local-port)) (ctx srtt-us)))
+      (sock-ops-cb-flags-set (ctx-ptr) BPF_SOCK_OPS_RTT_CB_FLAG)
+      1)"))
+
+(test torture-cgroup-sock-reads-bpf-sock
+  (torture-verify-source
+   "(in-package #:whistler)
+    (defprog no-raw (:type :cgroup-sock :section \"cgroup/sock_create\")
+      (if (= (ctx type) 3) 0 1))"))
+
 (test torture-summary
   "Print torture test summary and clean up temp directory"
   (format t "~&;; Torture summary: ~d compiled, ~d kernel-verified~%"

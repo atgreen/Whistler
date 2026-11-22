@@ -57,6 +57,36 @@ Connection and message authorization. Return 1 to allow, 0 to block.
   1)
 ```
 
+### sockops
+
+TCP event callbacks for every socket in the cgroup: connection
+setup, retransmits, RTT samples, state changes. One program handles
+every event and dispatches on `(ctx op)`. It is also the place to tune
+a connection with `setsockopt` -- `bpf_setsockopt` is refused in the
+other cgroup program types. Return 1; the verifier rejects anything
+outside 0--1.
+
+```lisp
+(defprog set-initial-window (:type :sock-ops)   ; section defaults to "sockops"
+  (when (= (ctx op) BPF_SOCK_OPS_ACTIVE_ESTABLISHED_CB)
+    (let ((iw 10))
+      (declare (type u32 iw))
+      (setsockopt (ctx-ptr) SOL_TCP TCP_BPF_IW (stack-addr iw) 4)))
+  1)
+```
+
+The context is `struct bpf_sock_ops`: `op`, `family`, the four
+address/port fields, `srtt-us`, `snd-cwnd`, `state`, the segment and
+byte counters, and so on. `(setf (ctx reply) n)` answers the
+`BPF_SOCK_OPS_TIMEOUT_INIT` / `RWND_INIT` style ops, and
+`(sock-ops-cb-flags-set (ctx-ptr) BPF_SOCK_OPS_RTT_CB_FLAG)` turns on
+the callbacks that are off by default (RTO, retransmit, state, RTT).
+The `BPF_SOCK_OPS_*` op and flag constants, `SOL_SOCKET` / `SOL_TCP`
+/ `SOL_IP` / `SOL_IPV6`, and the `TCP_BPF_*` options are built in.
+
+Attach with `+bpf-cgroup-sock-ops+`. See
+`examples/sockops-initial-window.lisp`.
+
 ## BPF Helpers
 
 The following helpers are available in cgroup programs:
@@ -76,8 +106,7 @@ Use `attach-cgroup` with the cgroup filesystem path and the appropriate
 attach type constant:
 
 ```lisp
-(attach-cgroup prog "/sys/fs/cgroup"
-               :attach-type +bpf-cgroup-inet-egress+)
+(attach-cgroup prog-fd "/sys/fs/cgroup" +bpf-cgroup-inet-egress+)
 ```
 
 Attach type constants:
@@ -92,6 +121,7 @@ Attach type constants:
 | `+bpf-cgroup-inet6-connect+` | cgroup_sock_addr connect6 |
 | `+bpf-cgroup-udp4-sendmsg+` | cgroup_sock_addr sendmsg4 |
 | `+bpf-cgroup-udp6-sendmsg+` | cgroup_sock_addr sendmsg6 |
+| `+bpf-cgroup-sock-ops+` | sockops |
 
 ### with-bpf-session
 

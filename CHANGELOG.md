@@ -19,6 +19,17 @@ function with the kernel's argument names, so SLIME and Sly show
 applies when BTF is missing, and a helper name never hides a macro
 (`bpf_loop` leaves `loop` alone).
 
+#### sockops programs
+
+`(defprog name (:type :sock-ops) ...)` compiles a `BPF_PROG_TYPE_SOCK_OPS`
+program in the `sockops` section, with the full `struct bpf_sock_ops`
+context (`(setf (ctx reply) ...)` included), return codes checked to
+0–1, and built-in `BPF_SOCK_OPS_*`, `SOL_*` and `TCP_BPF_*` constants.
+The loader loads it with the right program type and attaches it with
+`+bpf-cgroup-sock-ops+`; `bpf:attach` in a session picks that
+automatically. This is the program type `bpf_setsockopt` needs — see
+`examples/sockops-initial-window.lisp`.
+
 ### Bug Fixes
 
 - **`import-kernel-struct` failed on every kernel** with "too many
@@ -29,6 +40,18 @@ applies when BTF is missing, and a helper name never hides a macro
   `ktime-get-tai-ns` (226 → 208). bpftrace's `nsecs(tai)` and
   `nsecs(coarse)` used the last two. `perf-event-output` now takes its
   five arguments instead of three.
+- **`:cgroup-sock` used the sockops context.** `(ctx family)` in a
+  `cgroup/sock_create` program read offset 20 of `struct bpf_sock`
+  instead of 4. It now uses `struct bpf_sock`. **Breaking:** a sockops
+  program declared as `:cgroup-sock` with section `"sockops"` (the old
+  workaround) is now a compile error asking for `:sock-ops`, rather than
+  silently reading the wrong offsets. Whistler's own loader used to load
+  that section as a socket filter, so it only ever worked through
+  libbpf-based loaders.
+- **CO-RE relocations for unlisted context fields pointed at the first
+  member.** A field missing from the CO-RE member list was emitted with
+  access index 0, so libbpf-based loaders would relocate it to offset 0.
+  Such fields now get no relocation and keep their compile-time offset.
 
 ## 1.15.0 — 2026-09-16
 

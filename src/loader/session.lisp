@@ -293,9 +293,10 @@
                                             (string= (subseq sec-name 0 4)
                                                      "lsm/")))
                               (is-cgroup (and sec-name
-                                              (>= (length sec-name) 6)
-                                              (string= (subseq sec-name 0 6)
-                                                       "cgroup")))
+                                              (or (string= sec-name "sockops")
+                                                  (and (>= (length sec-name) 6)
+                                                       (string= (subseq sec-name 0 6)
+                                                                "cgroup")))))
                               (cgroup-eat (and is-cgroup
                                                (section-to-expected-attach-type sec-name))))
                          (cond

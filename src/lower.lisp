@@ -326,7 +326,8 @@
 (defparameter *prog-type-return-codes*
   '((:xdp        . (0 1 2 3 4))   ; XDP_ABORTED XDP_DROP XDP_PASS XDP_TX XDP_REDIRECT
     (:cgroup-skb . (0 1))         ; drop / pass — verifier enforces [0,1]
-    (:sk-lookup  . (0 1)))        ; SK_DROP / SK_PASS
+    (:sk-lookup  . (0 1))         ; SK_DROP / SK_PASS
+    (:sock-ops   . (0 1)))        ; verifier enforces [0,1]
   "Program type → the set of constant return codes we validate at compile
    time. Only types whose verifier-enforced return set is small and strict
    are listed; program types absent from this table (e.g. :tc, which accepts

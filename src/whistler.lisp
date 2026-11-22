@@ -506,7 +506,18 @@
                    &body body)
   "Define a BPF program. The last expression is implicitly returned —
    no need for an explicit (return ...) at the end."
-  (let ((sec (or section (string-downcase (symbol-name type))))
+  (when (and (eq type :cgroup-sock) (equal section "sockops"))
+    ;; Before :sock-ops existed this was how sockops programs were
+    ;; declared; :cgroup-sock now means struct bpf_sock, so their ctx
+    ;; fields would compile to the wrong offsets.
+    (whistler-error
+     :what (format nil "~a is a sockops program declared :cgroup-sock" name)
+     :where (format nil "(defprog ~a (:type :cgroup-sock :section \"sockops\") ...)" name)
+     :expected "(:type :sock-ops), whose context is struct bpf_sock_ops"
+     :hint ":cgroup-sock is for cgroup/sock_create, sock_release and post_bind4/6"))
+  (let ((sec (or section
+                 (cdr (assoc type '((:sock-ops . "sockops"))))
+                 (string-downcase (symbol-name type))))
         (wrapped-body (wrap-implicit-return body)))
     `(push (list ',name :type ,type :section ,sec :license ,license :body ',wrapped-body)
            *programs*)))

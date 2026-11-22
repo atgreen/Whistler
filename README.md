@@ -420,7 +420,7 @@ See [`examples/kfunc-task.lisp`](examples/kfunc-task.lisp) and
 
 `whistler/loader` is a pure Common Lisp BPF loader — no libbpf, no CFFI.
 It loads `.bpf.o` files, creates maps, attaches programs (kprobe, uprobe,
-tracepoint, XDP, TC, cgroup), and consumes ring buffers from SBCL.
+tracepoint, XDP, TC, cgroup, sockops), and consumes ring buffers from SBCL.
 
 ### Inline BPF sessions
 

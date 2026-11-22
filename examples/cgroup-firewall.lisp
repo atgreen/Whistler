@@ -198,7 +198,7 @@
 ;;; Track outbound connection establishment to correlate client sockets
 ;;; with server-side sockets via source port mapping.
 
-(defprog cg-sock-ops (:type :cgroup-sock
+(defprog cg-sock-ops (:type :sock-ops
                       :section "sockops"
                       :license "GPL")
   (let ((family (ctx family)))

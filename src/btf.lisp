@@ -465,7 +465,8 @@
 ;; Known kernel struct field lists for CO-RE (not in user *struct-defs*).
 ;; Field order must match the kernel BTF struct member order.
 ;; Fields inside anonymous unions/structs are listed at the position
-;; of their containing anonymous member.
+;; of their containing anonymous member; a list there names every
+;; member of that union.
 (defparameter *kernel-struct-fields*
   '(("xdp_md" . (data data_end data_meta ingress_ifindex rx_queue_index
                   egress_ifindex))
@@ -476,9 +477,18 @@
                     remote_port local_port data_meta))
     ("bpf_sock_addr" . (user_family user_ip4 user_ip6 user_port family
                         type protocol msg_src_ip4 msg_src_ip6))
-    ("bpf_sock_ops" . (op args family remote_ip4 local_ip4 remote_ip6
-                       local_ip6 remote_port local_port is_fullsock
-                       snd_cwnd srtt_us))))
+    ("bpf_sock_ops" . (op (args reply replylong) family remote_ip4 local_ip4
+                       remote_ip6 local_ip6 remote_port local_port is_fullsock
+                       snd_cwnd srtt_us bpf_sock_ops_cb_flags state rtt_min
+                       snd_ssthresh rcv_nxt snd_nxt snd_una mss_cache ecn_flags
+                       rate_delivered rate_interval_us packets_out retrans_out
+                       total_retrans segs_in data_segs_in segs_out data_segs_out
+                       lost_out sacked_out sk_txhash bytes_received bytes_acked
+                       sk skb_data skb_data_end skb_len skb_tcp_flags
+                       skb_hwtstamp))
+    ("bpf_sock" . (bound_dev_if family type protocol mark priority src_ip4
+                   src_ip6 src_port dst_port dst_ip4 dst_ip6 state
+                   rx_queue_mapping))))
 
 (defun struct-field-index (struct-defs struct-name field-name)
   "Look up the field index for FIELD-NAME in STRUCT-NAME.
@@ -500,7 +510,9 @@
           (when kernel
             (loop for f in (cdr kernel)
                   for idx from 0
-                  when (string-equal (string f) c-field)
+                  when (if (consp f)
+                           (member c-field f :test #'string-equal)
+                           (string-equal (string f) c-field))
                   return idx))))))
 
 (defun btf-ext-encode (ctx section-names func-type-ids per-section-core-relocs struct-defs)
@@ -550,10 +562,27 @@
                    (btf-emit-u32 line-info synth-line-off) ; line_off
                    (btf-emit-u32 line-info (ash 1 10)))) ; line_col = line 1, col 0
 
-      ;; Build core_relo subsection
-      (let ((core-relo (make-array 32 :element-type '(unsigned-byte 8)
-                                      :adjustable t :fill-pointer 0))
-            (has-any-relocs (some #'identity per-section-core-relocs)))
+      ;; Build core_relo subsection. A reloc needs the struct's BTF type
+      ;; and the field's member index; without them it would point a
+      ;; loader at the wrong member, so drop it -- the access keeps the
+      ;; offset resolved at compile time.
+      (let* ((per-section-core-relocs
+               (mapcar (lambda (relocs)
+                         (remove-if-not
+                          (lambda (reloc)
+                            (destructuring-bind (byte-off struct-name field-name
+                                                 &optional element)
+                                reloc
+                              (declare (ignore byte-off element))
+                              (and (gethash (lisp-to-c-name struct-name)
+                                            (btf-ctx-type-cache ctx))
+                                   (struct-field-index struct-defs struct-name
+                                                       field-name))))
+                          relocs))
+                       per-section-core-relocs))
+             (core-relo (make-array 32 :element-type '(unsigned-byte 8)
+                                       :adjustable t :fill-pointer 0))
+             (has-any-relocs (some #'identity per-section-core-relocs)))
         (when has-any-relocs
           ;; rec_size = 16
           (btf-emit-u32 core-relo 16)
@@ -568,8 +597,7 @@
                        (destructuring-bind (byte-off struct-name field-name) reloc
                          (let* ((type-name (lisp-to-c-name struct-name))
                                 (type-id (gethash type-name (btf-ctx-type-cache ctx)))
-                                (field-idx (or (struct-field-index struct-defs struct-name field-name)
-                                               0))
+                                (field-idx (struct-field-index struct-defs struct-name field-name))
                                 (access-str (format nil "0:~d" field-idx))
                                 (access-off (btf-strtab-add strtab access-str)))
                            (btf-emit-u32 core-relo byte-off)
@@ -648,7 +676,8 @@
                                        for entry in (cdr (assoc struct-name
                                                                  whistler/compiler:*ctx-struct-fields*
                                                                  :test #'string=))
-                                       collect (let* ((ftype (second entry))
+                                       collect (let* ((f (if (consp f) (first f) f))
+                                                      (ftype (second entry))
                                                       (etype (cond
                                                                ((and (consp ftype) (eq (first ftype) :array))
                                                                 (second ftype))

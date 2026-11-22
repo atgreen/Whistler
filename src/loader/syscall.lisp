@@ -79,6 +79,7 @@
 (defconstant +bpf-prog-type-cgroup-skb+ 8)
 (defconstant +bpf-prog-type-cgroup-sock+ 9)
 (defconstant +bpf-prog-type-cgroup-sock-addr+ 18)
+(defconstant +bpf-prog-type-sock-ops+ 13)
 (defconstant +bpf-prog-type-tracing+ 26)
 ;; Expected-attach-type values for BPF_PROG_TYPE_TRACING.
 (defconstant +bpf-trace-fentry+ 24)
@@ -119,6 +120,7 @@
 (defconstant +bpf-cgroup-inet-ingress+ 0)
 (defconstant +bpf-cgroup-inet-egress+ 1)
 (defconstant +bpf-cgroup-inet-sock-create+ 2)
+(defconstant +bpf-cgroup-sock-ops+ 3)
 (defconstant +bpf-cgroup-inet4-bind+ 8)
 (defconstant +bpf-cgroup-inet6-bind+ 9)
 (defconstant +bpf-cgroup-inet4-post-bind+ 12)

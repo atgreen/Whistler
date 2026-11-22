@@ -392,6 +392,72 @@
                                'whistler::setsockopt))))
     (signals error (funcall 'whistler::setsockopt 1 2 3 4 5))))
 
+(defun btf-ctx-fields (struct-name)
+  "STRUCT-NAME's fields as the BTF resolver sees them, or NIL without BTF."
+  (when whistler/compiler:*ctx-btf-resolver*
+    (funcall whistler/compiler:*ctx-btf-resolver* struct-name)))
+
+(test static-socket-ctx-tables-agree-with-kernel-btf
+  "The static tables stand in for BTF when it's missing, so every field
+   they list must have the kernel's type and offset."
+  (dolist (struct-name '("bpf_sock" "bpf_sock_ops"))
+    (let ((kernel (btf-ctx-fields struct-name))
+          (static (cdr (assoc struct-name whistler/compiler:*ctx-struct-fields*
+                              :test #'string=))))
+      (if (null kernel)
+          (skip "no readable vmlinux BTF")
+          (dolist (field static)
+            (let ((k (find (symbol-name (first field)) kernel
+                           :key (lambda (f) (symbol-name (first f)))
+                           :test #'string=)))
+              ;; princ drops the package: static types are whistler/compiler
+              ;; symbols, BTF's are whistler symbols.
+              (is (equal (list (princ-to-string (second field)) (third field))
+                         (and k (list (princ-to-string (second k)) (third k))))
+                  "~a.~a: static ~s, kernel ~s"
+                  struct-name (first field) (rest field) (rest k))))))))
+
+(test sockops-constants-agree-with-kernel-btf
+  (with-kernel-helpers
+    (let ((enums (whistler::btf-enum-values (whistler::ensure-vmlinux-btf))))
+      (dolist (entry whistler/compiler:*builtin-constants*)
+        (when (or (search "BPF_SOCK_OPS_" (car entry))
+                  (search "TCP_BPF_" (car entry)))
+          (is (eql (gethash (car entry) enums) (cdr entry))
+              "~a: curated ~d, kernel ~s"
+              (car entry) (cdr entry) (gethash (car entry) enums)))))))
+
+(test cgroup-sock-ctx-is-bpf-sock
+  "cgroup/sock_create and friends get struct bpf_sock, where family is
+   at offset 4 -- not bpf_sock_ops, where it is at 20."
+  (is (= 4 (nth-value 1 (whistler/compiler:ctx-resolve-field
+                         :cgroup-sock 'whistler::family))))
+  (is (= 20 (nth-value 1 (whistler/compiler:ctx-resolve-field
+                          :sock-ops 'whistler::family)))))
+
+(test sock-ops-defaults-to-the-sockops-section
+  (let ((whistler::*programs* '()))
+    (eval (first (read-whistler-forms "(defprog so (:type :sock-ops) 1)")))
+    (is (string= "sockops" (getf (rest (first whistler::*programs*)) :section)))))
+
+(test sock-ops-rejects-a-return-code-outside-zero-one
+  (let ((message (handler-case
+                     (progn (whistler::compile-program "sockops" "GPL" nil '((return 2))
+                                                       :prog-type :sock-ops)
+                            nil)
+                   (error (e) (princ-to-string e)))))
+    (is (search "not a valid" (or message "")))))
+
+(test core-field-index-finds-union-members
+  "reply shares the args union at member 1; fields the list doesn't know
+   have no index, so no CO-RE reloc is emitted for them."
+  (let ((defs (make-hash-table :test 'equal)))
+    (is (= 0 (whistler/btf::struct-field-index defs "bpf_sock_ops" 'whistler::op)))
+    (is (= 1 (whistler/btf::struct-field-index defs "bpf_sock_ops" 'whistler::reply)))
+    (is (= 32 (whistler/btf::struct-field-index defs "bpf_sock_ops" 'whistler::sk-txhash)))
+    (is (= 9 (whistler/btf::struct-field-index defs "bpf_sock" 'whistler::dst-port)))
+    (is (null (whistler/btf::struct-field-index defs "bpf_sk_lookup" 'whistler::family)))))
+
 (test unreadable-btf-falls-back-to-the-curated-helpers
   "BTF that exists but won't parse must act like no BTF: curated helpers
    still resolve, kernel-only ones don't, and nothing signals."
@@ -406,3 +472,15 @@
            (finishes (whistler::install-helper-stubs)))
       (delete-file path)
       (whistler:reset-vmlinux-btf-cache))))
+
+(test cgroup-sock-in-the-sockops-section-is-an-error
+  "Before :sock-ops existed, sockops programs were declared :cgroup-sock.
+   That now means struct bpf_sock, so (ctx family) would silently read
+   the wrong offset; refuse the combination and name the fix."
+  (let ((message (handler-case
+                     (progn (macroexpand-1
+                             (first (read-whistler-forms
+                                     "(defprog so (:type :cgroup-sock :section \"sockops\") 1)")))
+                            nil)
+                   (error (e) (princ-to-string e)))))
+    (is (search ":sock-ops" (or message "")))))

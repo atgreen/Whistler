@@ -28,6 +28,7 @@ program section in the output ELF object.
 | `:cgroup-skb` | `BPF_PROG_TYPE_CGROUP_SKB` | `__sk_buff` pointer |
 | `:cgroup-sock` | `BPF_PROG_TYPE_CGROUP_SOCK` | `bpf_sock` pointer |
 | `:cgroup-sock-addr` | `BPF_PROG_TYPE_CGROUP_SOCK_ADDR` | `bpf_sock_addr` pointer |
+| `:sock-ops` | `BPF_PROG_TYPE_SOCK_OPS` | `bpf_sock_ops` pointer |
 
 ## Return Value
 
@@ -43,7 +44,9 @@ typically an XDP action constant:
 ## Section Names
 
 The ELF section name defaults to the lowercase string form of the program
-type. For example, a `:kprobe` program gets the section name `"kprobe"`. To
+type. For example, a `:kprobe` program gets the section name `"kprobe"`.
+`:sock-ops` is the exception: it defaults to `"sockops"`, the section
+name loaders expect. To
 override this -- for instance, to attach to a specific kernel function --
 pass `:section` explicitly:
 

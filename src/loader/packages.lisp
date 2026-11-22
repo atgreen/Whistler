@@ -35,6 +35,7 @@
    ;; Cgroup constants
    #:+bpf-cgroup-inet-ingress+ #:+bpf-cgroup-inet-egress+
    #:+bpf-cgroup-inet-sock-create+ #:+bpf-cgroup-inet-sock-release+
+   #:+bpf-cgroup-sock-ops+
    #:+bpf-cgroup-inet4-bind+ #:+bpf-cgroup-inet6-bind+
    #:+bpf-cgroup-inet4-post-bind+ #:+bpf-cgroup-inet6-post-bind+
    #:+bpf-cgroup-inet4-connect+ #:+bpf-cgroup-inet6-connect+
@@ -42,6 +43,7 @@
    ;; Program type constants
    #:+bpf-prog-type-cgroup-skb+ #:+bpf-prog-type-cgroup-sock+
    #:+bpf-prog-type-cgroup-sock-addr+ #:+bpf-prog-type-lsm+
+   #:+bpf-prog-type-sock-ops+
    ;; Ring buffer
    #:open-ring-consumer #:ring-poll #:ring-consume #:close-ring-consumer
    #:open-decoding-ring-consumer #:with-decoding-ring-consumer

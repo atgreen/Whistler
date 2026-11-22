@@ -154,7 +154,7 @@ maps.
 ## Key points
 
 - **Three program types**: This example uses `cgroup-sock-addr` (to
-  modify connection destinations), `cgroup-sock` (to observe socket
+  modify connection destinations), `sock-ops` (to observe TCP
   events), and `cgroup-skb` (to filter packets). Each has a different
   context struct with different available fields.
 

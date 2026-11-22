@@ -535,6 +535,8 @@
                                  whistler/loader::+bpf-cgroup-inet-sock-create+)
                            (cons "BPF_CGROUP_INET_SOCK_RELEASE"
                                  whistler/loader::+bpf-cgroup-inet-sock-release+)
+                           (cons "BPF_CGROUP_SOCK_OPS"
+                                 whistler/loader::+bpf-cgroup-sock-ops+)
                            (cons "BPF_CGROUP_INET_INGRESS"
                                  whistler/loader::+bpf-cgroup-inet-ingress+)
                            (cons "BPF_CGROUP_INET_EGRESS"
@@ -566,6 +568,8 @@
                                  whistler/loader::+bpf-prog-type-cgroup-sock-addr+)
                            (cons "BPF_PROG_TYPE_CGROUP_SKB"
                                  whistler/loader::+bpf-prog-type-cgroup-skb+)
+                           (cons "BPF_PROG_TYPE_SOCK_OPS"
+                                 whistler/loader::+bpf-prog-type-sock-ops+)
                            (cons "BPF_PROG_TYPE_TRACING"
                                  whistler/loader::+bpf-prog-type-tracing+)
                            (cons "BPF_PROG_TYPE_LSM"
@@ -611,7 +615,8 @@
                          "cgroup/bind4" "cgroup/bind6"
                          "cgroup/connect4" "cgroup/connect6"
                          "cgroup/sendmsg4" "cgroup/sendmsg6"
-                         "cgroup_skb/ingress" "cgroup_skb/egress"))
+                         "cgroup_skb/ingress" "cgroup_skb/egress"
+                         "sockops"))
         (is (cgroup-section-loads-p section)
             "the kernel refused ~A with expected_attach_type ~D"
             section
@@ -654,3 +659,9 @@
         reported actual)
     (is (and (plusp reported) (zerop (logand reported (1- reported))))
         "a page size must be a power of two, got ~D" reported)))
+
+(test sockops-section-maps-to-the-sock-ops-type
+  (is (= whistler/loader::+bpf-prog-type-sock-ops+
+         (whistler/loader::section-to-prog-type "sockops")))
+  (is (= whistler/loader::+bpf-cgroup-sock-ops+
+         (whistler/loader::section-to-expected-attach-type "sockops"))))

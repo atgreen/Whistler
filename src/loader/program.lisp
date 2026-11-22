@@ -123,6 +123,8 @@
                 (string= rest "bind4")
                 (string= rest "bind6"))))
      +bpf-prog-type-cgroup-sock-addr+)
+    ;; sockops — TCP event callbacks, attached to a cgroup.
+    ((string= section-name "sockops") +bpf-prog-type-sock-ops+)
     ;; sk_lookup — listener-lookup hook, prog type 30. Must be loaded
     ;; with expected_attach_type=BPF_SK_LOOKUP and attached to a netns.
     ((or (string= section-name "sk_lookup")
@@ -147,6 +149,7 @@
     ((string= section-name "cgroup/bind6")        +bpf-cgroup-inet6-bind+)
     ((string= section-name "cgroup/post_bind4")   +bpf-cgroup-inet4-post-bind+)
     ((string= section-name "cgroup/post_bind6")   +bpf-cgroup-inet6-post-bind+)
+    ((string= section-name "sockops")             +bpf-cgroup-sock-ops+)
     ((and (>= (length section-name) 4)
           (string= (subseq section-name 0 4) "lsm/"))
      +bpf-lsm-mac+)
