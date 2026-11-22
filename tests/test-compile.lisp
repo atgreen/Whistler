@@ -458,6 +458,74 @@
     (is (= 9 (whistler/btf::struct-field-index defs "bpf_sock" 'whistler::dst-port)))
     (is (null (whistler/btf::struct-field-index defs "bpf_sk_lookup" 'whistler::family)))))
 
+(test setf-load-is-store
+  "(setf (load TYPE PTR OFF) V) is (store TYPE PTR OFF V); the offset
+   defaults to 0 as it does for load. LOAD is CL:LOAD, so this can't be
+   a setf expander."
+  (is (equalp (w-body "(let ((p (struct-alloc 8)))
+                         (store u32 p 4 7) (return 0))")
+              (w-body "(let ((p (struct-alloc 8)))
+                         (setf (load u32 p 4) 7) (return 0))")))
+  (is (equalp (w-body "(let ((p (struct-alloc 8)))
+                         (store u64 p 0 7) (return 0))")
+              (w-body "(let ((p (struct-alloc 8)))
+                         (setf (load u64 p) 7) (return 0))")))
+  (is (equalp (w-body "(let ((p (struct-alloc 8)) (q (struct-alloc 8)))
+                         (store u32 p 0 1) (store u16 q 2 2) (return 0))")
+              (w-body "(let ((p (struct-alloc 8)) (q (struct-alloc 8)))
+                         (setf (load u32 p 0) 1 (load u16 q 2) 2) (return 0))"))))
+
+(defun ctx-core-relocs (prog-type section body-string)
+  (whistler/compiler:cu-core-relocs
+   (whistler::compile-program section "GPL" nil (read-whistler-forms body-string)
+                              :prog-type prog-type)))
+
+(defun btf-access-strings (relocs section)
+  "The CO-RE access strings RELOCS put in the BTF string table."
+  (let* ((btf (whistler/btf:generate-btf-and-ext
+               (make-hash-table :test 'equal) (list section) (list relocs)))
+         (text (map 'string #'code-char btf)))
+    (remove-if-not (lambda (s) (and (plusp (length s)) (char= (char s 0) #\0)
+                                    (find #\: s)))
+                   (uiop:split-string text :separator (string (code-char 0))))))
+
+(test core-reloc-for-an-array-element-names-the-element
+  "user_ip6 is member 2 of bpf_sock_addr. Element 2 of it is 0:2:2; the
+   bare 0:2 would let a loader relocate the access to element 0."
+  (let ((relocs (ctx-core-relocs :cgroup-sock-addr "cgroup/connect6"
+                                 "(return (if (= (ctx user-ip6 2) 0) 1 1))")))
+    (is (= 1 (length relocs)))
+    (is (equal '("bpf_sock_addr" "user_ip6" 2) (rest (first relocs))))
+    (is (equal '("0:2:2") (btf-access-strings relocs "cgroup/connect6")))))
+
+(test core-reloc-for-a-scalar-field-has-no-element
+  (let ((relocs (ctx-core-relocs :cgroup-sock-addr "cgroup/connect4"
+                                 "(return (if (= (ctx user-port) 0) 1 1))")))
+    (is (equal '("0:3") (btf-access-strings relocs "cgroup/connect4")))))
+
+(test core-ctx-struct-btf-keeps-array-members
+  "libbpf indexes 0:2:2 into the member's BTF type, so user_ip6 must be
+   emitted as u32[4], not u32."
+  (let* ((relocs (ctx-core-relocs :cgroup-sock-addr "cgroup/connect6"
+                                  "(return (if (= (ctx user-ip6 2) 0) 1 1))"))
+         (path (format nil "/tmp/whistler-test-btf-~d.btf" (sb-posix:getpid))))
+    (unwind-protect
+         (progn
+           (with-open-file (f path :direction :output :element-type '(unsigned-byte 8)
+                                   :if-exists :supersede)
+             (write-sequence (whistler/btf:generate-btf-and-ext
+                              (make-hash-table :test 'equal)
+                              (list "cgroup/connect6") (list relocs))
+                             f))
+           (let ((field (find "USER-IP6"
+                              (whistler::btf-ctx-struct-fields
+                               (whistler::read-vmlinux-btf path) "bpf_sock_addr")
+                              :key (lambda (f) (symbol-name (first f)))
+                              :test #'string=)))
+             (is (equal "(ARRAY U32 4)" (princ-to-string (second field))))
+             (is (= 8 (third field)))))
+      (when (probe-file path) (delete-file path)))))
+
 (test unreadable-btf-falls-back-to-the-curated-helpers
   "BTF that exists but won't parse must act like no BTF: curated helpers
    still resolve, kernel-only ones don't, and nothing signals."

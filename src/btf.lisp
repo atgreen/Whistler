@@ -594,11 +594,14 @@
                      (btf-emit-u32 core-relo sec-off)
                      (btf-emit-u32 core-relo (length core-relocs))
                      (dolist (reloc core-relocs)
-                       (destructuring-bind (byte-off struct-name field-name) reloc
+                       (destructuring-bind (byte-off struct-name field-name
+                                            &optional element)
+                           reloc
                          (let* ((type-name (lisp-to-c-name struct-name))
                                 (type-id (gethash type-name (btf-ctx-type-cache ctx)))
                                 (field-idx (struct-field-index struct-defs struct-name field-name))
-                                (access-str (format nil "0:~d" field-idx))
+                                ;; An array element adds its index: 0:FIELD:ELEMENT.
+                                (access-str (format nil "0:~d~@[:~d~]" field-idx element))
                                 (access-off (btf-strtab-add strtab access-str)))
                            (btf-emit-u32 core-relo byte-off)
                            (btf-emit-u32 core-relo (or type-id 0))
@@ -678,12 +681,15 @@
                                                                  :test #'string=))
                                        collect (let* ((f (if (consp f) (first f) f))
                                                       (ftype (second entry))
-                                                      (etype (cond
-                                                               ((and (consp ftype) (eq (first ftype) :array))
-                                                                (second ftype))
-                                                               ((eq ftype :ptr) 'u64)
-                                                               (t ftype)))
-                                                      (size (whistler/compiler:bpf-type-size etype)))
+                                                      ;; Arrays stay arrays: a CO-RE
+                                                      ;; access 0:FIELD:ELEMENT indexes
+                                                      ;; into the member's type.
+                                                      (etype (if (eq ftype :ptr) 'u64 ftype))
+                                                      (size (if (consp etype)
+                                                                (* (whistler/compiler:bpf-type-size
+                                                                    (second etype))
+                                                                   (third etype))
+                                                                (whistler/compiler:bpf-type-size etype))))
                                                  (list f etype (third entry) size)))))
                       (btf-add-struct ctx struct-name fields)
                       (setf (gethash struct-name added) t)))))))))

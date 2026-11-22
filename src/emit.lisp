@@ -33,7 +33,7 @@
   (map-ref-counts (make-hash-table)) ; map-name → reference count
   (dom-map nil)                      ; dominator map for control-flow-aware caching
   (current-block-label nil)          ; label of the block currently being emitted
-  (core-relocs '())                  ; (bpf-insn-object struct-name field-name) for CO-RE
+  (core-relocs '())                  ; (bpf-insn-object struct-name field-name [element]) for CO-RE
   (ptr-cache (make-hash-table))     ; R10-relative offset → stack slot holding cached ptr
   (struct-ptr-uses (make-hash-table)) ; struct vreg → count of map-ptr uses
   (phi-moves (make-hash-table :test 'equal)) ; (src-label . tgt-label) → ((phi-dst . src-vreg) ...)
@@ -168,8 +168,8 @@
   (and (consp arg) (eq (first arg) :cmp) (second arg)))
 
 (defun core-arg-info (args)
-  "Find a (:core STRUCT-NAME FIELD-NAME) tag in an args list.
-   Returns (STRUCT-NAME FIELD-NAME) or nil."
+  "Find a (:core STRUCT-NAME FIELD-NAME [ELEMENT]) tag in an args list.
+   Returns (STRUCT-NAME FIELD-NAME [ELEMENT]) or nil."
   (dolist (arg args)
     (when (and (consp arg) (eq (first arg) :core))
       (return (rest arg)))))
@@ -517,14 +517,13 @@
         (let ((core-reloc-map (make-hash-table :test 'eq))
               (final-core-relocs '()))
           (dolist (entry (emit-ctx-core-relocs ctx))
-            (destructuring-bind (insn-obj struct-name field-name) entry
-              (setf (gethash insn-obj core-reloc-map)
-                    (list struct-name field-name))))
+            (destructuring-bind (insn-obj &rest info) entry
+              (setf (gethash insn-obj core-reloc-map) info)))
           (loop for insn in bpf-insns
                 for idx from 0
                 do (let ((info (gethash insn core-reloc-map)))
                      (when info
-                       (push (list (* idx 8) (first info) (second info))
+                       (push (list* (* idx 8) info)
                              final-core-relocs))))
 
           ;; Build result
@@ -857,7 +856,7 @@
             (ectx-emit ctx insns))))
     ;; Record CO-RE relocation if annotated
     (when core-info
-      (push (list load-insn (first core-info) (second core-info))
+      (push (list* load-insn core-info)
             (emit-ctx-core-relocs ctx)))
     (when (eq (car dst-loc) :stack)
       (ectx-emit ctx (whistler/bpf:emit-stx-mem
@@ -880,7 +879,7 @@
          (core-info (core-arg-info args)))
     (let ((insns (whistler/bpf:emit-ldx-mem bpf-size dst-reg ctx-reg off)))
       (when core-info
-        (push (list (first insns) (first core-info) (second core-info))
+        (push (list* (first insns) core-info)
               (emit-ctx-core-relocs ctx)))
       (ectx-emit ctx insns))
     (when (eq (car dst-loc) :stack)
@@ -910,7 +909,7 @@
                      (let ((val-reg (vreg-to-physical ctx val-arg whistler/bpf:+bpf-reg-0+)))
                        (whistler/bpf:emit-stx-mem bpf-size ctx-reg val-reg off)))))
       (when core-info
-        (push (list (first insns) (first core-info) (second core-info))
+        (push (list* (first insns) core-info)
               (emit-ctx-core-relocs ctx)))
       (ectx-emit ctx insns))))
 
@@ -975,7 +974,7 @@
            (ectx-emit ctx insns)))))
     ;; Record CO-RE relocation if annotated
     (when core-info
-      (push (list store-insn (first core-info) (second core-info))
+      (push (list* store-insn core-info)
             (emit-ctx-core-relocs ctx)))))
 
 (defun emit-atomic-add-insn (ctx args)

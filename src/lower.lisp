@@ -415,7 +415,8 @@
       (multiple-value-bind (type offset struct-name c-field)
           (whistler/compiler:ctx-resolve-field (lower-ctx-prog-type ctx)
                                       (first args) (second args))
-        (lower-core-ctx-load ctx (list type offset struct-name c-field)))))
+        (lower-core-ctx-load ctx (list type offset struct-name c-field
+                                       (second args))))))
 
 (defun lower-ctx-set (ctx args)
   "Lower %ctx-set, the internal form emitted by (setf (ctx ...) ...) expansion.
@@ -432,7 +433,7 @@
             (whistler/compiler:ctx-resolve-field (lower-ctx-prog-type ctx)
                                        (first args) (first field-args))
           (lower-core-ctx-store ctx type offset value-form
-                                struct-name c-field)))))
+                                struct-name c-field (first field-args))))))
 
 (defun lower-setf-pairs (ctx args)
   "Lower CL-style multi-pair setf: (setf place1 val1 place2 val2 ...)."
@@ -993,30 +994,38 @@
                     `(:core ,struct-name ,field-name)))
     nil))
 
+(defun core-tag (struct-name field-name element)
+  "The (:core STRUCT FIELD [ELEMENT]) tag a CO-RE access carries; ELEMENT
+   is the array index when the field is an array."
+  `(:core ,struct-name ,field-name ,@(when element (list element))))
+
 (defun lower-core-ctx-load (ctx args)
-  "Lower (core-ctx-load TYPE OFFSET STRUCT-NAME FIELD-NAME).
+  "Lower (core-ctx-load TYPE OFFSET STRUCT-NAME FIELD-NAME [ELEMENT]).
    Delegates to ctx-load logic but appends a (:core ...) tag to args."
   (let* ((type-kw (first args))
          (offset (second args))
          (struct-name (third args))
          (field-name (fourth args))
+         (element (fifth args))
          (ctx-vreg (cdr (ctx-lookup-var ctx
                           (intern "%%CTX" (find-package '#:whistler/ir)))))
          (dst (ctx-fresh-vreg ctx)))
     (ctx-emit ctx :ctx-load dst
               (list ctx-vreg `(:imm ,offset) `(:type ,type-kw)
-                    `(:core ,struct-name ,field-name))
+                    (core-tag struct-name field-name element))
               type-kw)
     dst))
 
-(defun lower-core-ctx-store (ctx type-kw offset value-form struct-name field-name)
+(defun lower-core-ctx-store (ctx type-kw offset value-form struct-name field-name
+                             &optional element)
   "Lower a context store with CO-RE metadata.
-   Like lower-ctx-store but appends (:core STRUCT-NAME FIELD-NAME) to the IR args."
+   Like lower-ctx-store but appends (:core STRUCT-NAME FIELD-NAME [ELEMENT])
+   to the IR args."
   (let ((ctx-vreg (cdr (ctx-lookup-var ctx (intern "%%CTX" (find-package '#:whistler/ir)))))
         (val-vreg (lower-expr ctx value-form)))
     (ctx-emit ctx :ctx-store nil
               (list ctx-vreg `(:imm ,offset) val-vreg `(:type ,type-kw)
-                    `(:core ,struct-name ,field-name)))
+                    (core-tag struct-name field-name element)))
     nil))
 
 (defun lower-atomic-add (ctx args)

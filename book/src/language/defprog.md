@@ -30,10 +30,42 @@ program section in the output ELF object.
 | `:cgroup-sock-addr` | `BPF_PROG_TYPE_CGROUP_SOCK_ADDR` | `bpf_sock_addr` pointer |
 | `:sock-ops` | `BPF_PROG_TYPE_SOCK_OPS` | `bpf_sock_ops` pointer |
 
+`:tc` (`__sk_buff`) and `:sk-lookup` (`bpf_sk_lookup`) also have
+context structs for `(ctx field)` access.
+
+## The context pointer
+
+The kernel calls every BPF program with one argument: a pointer to the
+program type's context struct, the "Context Argument" column above. There
+is no parameter list in `defprog` because Whistler binds that pointer for
+you, keeping it live for the whole body. You reach it in three ways:
+
+- **`(ctx field)`** reads a context field by name, resolved against the
+  struct for this program's `:type`. `(setf (ctx field) value)` writes
+  one where the kernel allows it. See [ctx](memory.md#ctx).
+- **`(ctx-ptr)`** is the raw pointer itself. Helpers that take the
+  context as an argument want it:
+
+  ```lisp
+  (skb-load-bytes (ctx-ptr) 0 buf 20)       ; cgroup_skb, tc
+  (get-socket-cookie (ctx-ptr))
+  (setsockopt (ctx-ptr) SOL_TCP TCP_BPF_IW (stack-addr iw) 4)   ; sock_ops
+  ```
+
+- **Program-type accessors** read it for you: `(pt-regs-parm1)` ...
+  `(pt-regs-parm6)` and `(pt-regs-ret)` in kprobes and uprobes
+  ([kprobe](../programs/kprobe.md)), and the `(tp-FIELD)` accessors from
+  [deftracepoint](../kernel/deftracepoint.md) in tracepoints.
+
+Which fields `(ctx field)` knows is decided by `:type`, so declare the
+right one: the same field name can sit at different offsets in
+different context structs.
+
 ## Return Value
 
 The last expression in the body is implicitly returned as the program's
-return code. There is no explicit `return` form. For XDP programs, this is
+return code. To return early, use `(return value)` (see
+[return](control-flow.md#return)). For XDP programs, the return value is
 typically an XDP action constant:
 
 ```lisp

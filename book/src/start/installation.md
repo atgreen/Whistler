@@ -41,6 +41,37 @@ make repl
 This drops you into the `whistler-user` package, ready to define maps and
 programs.
 
+## Using Whistler from your own package
+
+A plain `(:use :cl :whistler)` signals a name conflict. Whistler has its
+own `case`, `defstruct`, `incf` and `decf`, which compile to BPF, and
+the package can't use those and CL's at the same time. Pick Whistler's
+with `uiop:define-package` and `:mix`, which lets the first package
+listed win each conflict:
+
+```lisp
+(uiop:define-package #:my-probes
+  (:mix #:whistler #:cl))
+```
+
+Or, with plain `defpackage`, shadow the four by hand:
+
+```lisp
+(defpackage #:my-probes
+  (:use #:cl #:whistler)
+  (:shadowing-import-from #:whistler #:case #:defstruct #:incf #:decf))
+```
+
+Either way, `case`, `defstruct`, `incf` and `decf` in that package are
+Whistler's, so ordinary Lisp code in it needs care:
+
+- `case` compiles only as BPF; write `cl:case` in ordinary Lisp code.
+- `defstruct` also defines a CL-side struct with the same accessors
+  (see [defstruct](../language/defstruct.md)), but takes BPF field
+  types. Use `cl:defstruct` for a plain Lisp struct.
+- `incf` and `decf` expand to `(setf place (+ place delta))`, which works
+  in ordinary code but evaluates PLACE twice. Prefer `cl:incf` there.
+
 ## Loading the userspace loader
 
 The loader is a separate ASDF system that depends on the compiler:

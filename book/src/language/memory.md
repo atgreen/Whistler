@@ -25,6 +25,12 @@ Write a value to memory:
 (store type ptr offset value)
 ```
 
+`load` is also a `setf` place, so this is the same store:
+
+```lisp
+(setf (load type ptr offset) value)
+```
+
 ```lisp
 (store u32 event 0 src-addr)
 (store u8  event 10 proto)
@@ -80,6 +86,17 @@ offset still works for backward compatibility:
 
 > **Note:** `ctx-load` and `ctx-store` are deprecated. Use `(ctx ...)`
 > and `(setf (ctx ...) ...)` instead.
+
+## ctx-ptr
+
+The context pointer itself, for helpers that take it as an argument.
+`defprog` binds it implicitly (see
+[The context pointer](defprog.md#the-context-pointer)).
+
+```lisp
+(get-socket-cookie (ctx-ptr))
+(skb-load-bytes (ctx-ptr) 0 buf 20)
+```
 
 ## stack-addr
 

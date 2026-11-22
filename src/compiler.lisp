@@ -598,6 +598,11 @@
                          (push `(setf ,(first args) ,(second args)) pairs)
                          (setf args (cddr args)))
                        (whistler-macroexpand `(progn ,@(nreverse pairs)))))
+                    ;; (setf (load TYPE PTR [OFF]) VAL) → (store TYPE PTR OFF VAL).
+                    ;; LOAD is CL:LOAD, which may not get a setf expander.
+                    ((and (consp (first args)) (sym= (car (first args)) 'load))
+                     (destructuring-bind (type ptr &optional (off 0)) (cdr (first args))
+                       (whistler-macroexpand `(store ,type ,ptr ,off ,(second args)))))
                     ;; Accessor place: (setf (accessor ...) val) — try CL setf expansion
                     ((consp (first args))
                      (let ((expanded (macroexpand-1 form)))

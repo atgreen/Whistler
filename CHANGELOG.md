@@ -30,8 +30,34 @@ The loader loads it with the right program type and attaches it with
 automatically. This is the program type `bpf_setsockopt` needs — see
 `examples/sockops-initial-window.lisp`.
 
+#### `setf` on `load`
+
+`(setf (load u32 ptr 4) v)` is now the same store as `(store u32 ptr 4 v)`,
+including in multi-pair `setf`. It used to fail with "unknown form:
+FUNCALL".
+
+### Changes
+
+- **The loader no longer narrates.** `load-bpf-object` printed a
+  "Created map …" line per map and a "Loaded …" line per program to
+  stdout, mixed into the tool's own output. Both are now off by default;
+  bind `whistler/loader:*loader-verbose*` to T to get them back.
+
+### Documentation
+
+- How the implicit context pointer works: `(ctx field)`, `(ctx-ptr)`
+  for helpers that take the context, and the program-type accessors
+  (`defprog`, `memory`).
+- How to use Whistler from your own package: `uiop:define-package` with
+  `(:mix #:whistler #:cl)`, or `:shadowing-import-from` (installation).
+
 ### Bug Fixes
 
+- **CO-RE relocations for array elements named element 0.** `(ctx
+  user-ip6 2)` was emitted as access `0:2`, and the context struct's
+  array members as plain scalars in BTF, so a libbpf-based loader would
+  relocate it to element 0 or reject it. It is now `0:2:2` against a
+  `u32[4]` member, which libbpf resolves to offset 16.
 - **`import-kernel-struct` failed on every kernel** with "too many
   elements" since BTF field records grew a type id.
 - **Three helper IDs were wrong**, so calls compiled to a different
