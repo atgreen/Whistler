@@ -325,3 +325,66 @@
         (is (search "TASK-STRUCT-PID"
                     (prin1-to-string expansion))))
       (skip "no /sys/kernel/btf/vmlinux")))
+
+(test setsockopt-helper-is-known
+  "bpf_setsockopt (49) takes five arguments: ctx, level, optname,
+   optval pointer, optlen."
+  (is (= 49 (cdr (assoc "SETSOCKOPT" whistler/compiler:*builtin-helpers*
+                        :test #'string=))))
+  (is (= 5 (cdr (assoc "SETSOCKOPT" whistler/compiler::*helper-arg-counts*
+                       :test #'string=)))))
+
+(defmacro with-kernel-helpers (&body body)
+  "Run BODY when the running kernel's BTF describes its helpers."
+  `(if (whistler/compiler:kernel-helper "GET-CURRENT-PID-TGID")
+       (progn ,@body)
+       (skip "no readable vmlinux BTF")))
+
+(test kernel-only-helper-compiles-to-its-btf-id
+  "get_numa_node_id isn't in the curated table; BTF supplies its id."
+  (with-kernel-helpers
+    (is (null (assoc "GET-NUMA-NODE-ID" whistler/compiler:*builtin-helpers*
+                     :test #'string=)))
+    (let* ((bytes (w-body "(return (get-numa-node-id))"))
+           (call (find-opcode bytes +jmp-call+)))
+      (is (not (null call)))
+      (is (= (car (whistler/compiler:kernel-helper "GET-NUMA-NODE-ID"))
+             (nth-insn-imm bytes call))))))
+
+(test kernel-only-helper-arity-is-checked
+  "BTF's arity for a helper outside the curated table is enforced."
+  (with-kernel-helpers
+    (let ((message (handler-case (progn (w-body "(return (get-numa-node-id 1))") nil)
+                     (error (e) (princ-to-string e)))))
+      (is (search "expects 0 arguments, got 1" (or message ""))))))
+
+(test kernel-helper-never-hides-a-macro
+  "bpf_loop is a helper, but LOOP must still expand as CL's macro."
+  (with-kernel-helpers
+    (is (whistler/compiler:kernel-helper "LOOP"))
+    (is (null (whistler/compiler:builtin-helper-p 'loop)))))
+
+(test kernel-helper-stubs-carry-btf-argument-names
+  "Stubs give editors the helper's real argument list."
+  (with-kernel-helpers
+    (is (equal '(whistler::sk whistler::level whistler::optname
+                 whistler::optval whistler::optlen)
+               (progn (require :sb-introspect)
+                      (funcall (find-symbol "FUNCTION-LAMBDA-LIST" "SB-INTROSPECT")
+                               'whistler::setsockopt))))
+    (signals error (funcall 'whistler::setsockopt 1 2 3 4 5))))
+
+(test unreadable-btf-falls-back-to-the-curated-helpers
+  "BTF that exists but won't parse must act like no BTF: curated helpers
+   still resolve, kernel-only ones don't, and nothing signals."
+  (let ((path (format nil "/tmp/whistler-test-bad-btf-~d" (sb-posix:getpid))))
+    (with-open-file (f path :direction :output :if-exists :supersede)
+      (write-string "garbage" f))
+    (unwind-protect
+         (let ((whistler::*vmlinux-btf-path* path))
+           (whistler:reset-vmlinux-btf-cache)
+           (is (= 5 (whistler/compiler:builtin-helper-p 'whistler::ktime-get-ns)))
+           (is (null (whistler/compiler:builtin-helper-p 'whistler::get-numa-node-id)))
+           (finishes (whistler::install-helper-stubs)))
+      (delete-file path)
+      (whistler:reset-vmlinux-btf-cache))))

@@ -1246,19 +1246,17 @@
 
 
 (defun lower-helper-call (ctx helper-name args)
-  (let ((func-id (cdr (assoc (symbol-name helper-name) whistler/compiler:*builtin-helpers*
-                              :test #'string=))))
+  (let ((func-id (whistler/compiler:builtin-helper-p helper-name)))
     (unless func-id
       (whistler/compiler:whistler-error
        :what (format nil "unknown BPF helper: ~a" helper-name)
        :where (format nil "(~a ...)" helper-name)
        :expected "a known BPF helper function"
-       :hint (format nil "known helpers: ~{~a~^, ~}"
+       :hint (format nil "known helpers: ~{~a~^, ~}, plus any in the running kernel's BTF"
                      (mapcar #'car whistler/compiler:*builtin-helpers*))))
     ;; Check argument count
-    (let ((expected-count (cdr (assoc (symbol-name helper-name)
-                                      whistler/compiler:*helper-arg-counts*
-                                      :test #'string=))))
+    (let ((expected-count (whistler/compiler:helper-arg-count
+                           (symbol-name helper-name))))
       (when (and expected-count (/= (length args) expected-count))
         (whistler/compiler:whistler-error
          :what (format nil "~a expects ~d argument~:p, got ~d"

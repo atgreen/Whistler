@@ -4,6 +4,21 @@ All notable user-facing changes per release. Newest first.
 
 ## Unreleased
 
+### New Features
+
+#### Every kernel helper, from BTF
+
+Whistler now reads the running kernel's helpers from
+`/sys/kernel/btf/vmlinux` when it compiles: every ID in `enum
+bpf_func_id`, and each helper's arity and argument names from its
+`BPF_CALL_n` wrapper. Any helper the kernel has can be called by name —
+`(get-numa-node-id)`, `(setsockopt ...)`, `(sock-ops-cb-flags-set ...)` —
+and its argument count is checked. Each helper also gets a stub Lisp
+function with the kernel's argument names, so SLIME and Sly show
+`(setsockopt sk level optname optval optlen)`. The curated table still
+applies when BTF is missing, and a helper name never hides a macro
+(`bpf_loop` leaves `loop` alone).
+
 ### Bug Fixes
 
 - **`import-kernel-struct` failed on every kernel** with "too many

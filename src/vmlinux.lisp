@@ -202,6 +202,80 @@
                                 collect (cons pname (* i 8)))))
                        (t '()))))))
 
+;;; ========== Helper prototypes ==========
+;;;
+;;; The kernel defines every helper with BPF_CALL_n, which emits a FUNC
+;;; bpf_<name>(u64, u64, u64, u64, u64): the n real parameters keep their
+;;; names and the unused slots are called __ur_1, __ur_2, ... So the
+;;; wrapper's FUNC_PROTO gives each helper's arity and argument names,
+;;; though not its C types -- every slot is u64.
+
+(defun btf-helper-wrappers (vmbtf)
+  "Hash table: name of every five-parameter bpf_* FUNC → its real
+   parameter names, with the __ur_ padding dropped."
+  (let ((strtab (vmlinux-btf-strtab vmbtf))
+        (types  (vmlinux-btf-types vmbtf))
+        (data   (vmlinux-btf-type-data vmbtf))
+        (out    (make-hash-table :test 'equal)))
+    (loop for id from 1 below (length types)
+          for rec = (aref types id)
+          when (and rec (= (getf rec :kind) +btf-kind-func+)) do
+      (let ((name  (btf-string strtab (getf rec :name-off)))
+            (proto (aref types (getf rec :size))))
+        (when (and (> (length name) 4)
+                   (string= "bpf_" name :end2 4)
+                   proto
+                   (= (getf proto :kind) +btf-kind-func-proto+)
+                   (= (getf proto :vlen) 5))
+          (setf (gethash name out)
+                (loop with off = (getf proto :data-off)
+                      for i below 5
+                      for pname = (btf-string strtab
+                                              (whistler/binary:u32 data (+ off (* i 8))))
+                      unless (and (>= (length pname) 5)
+                                  (string= "__ur_" pname :end2 5))
+                        collect pname)))))
+    out))
+
+(defun btf-helper-table (vmbtf)
+  "Every helper in the kernel's enum bpf_func_id, as a hash table from
+   its Lisp name (\"SETSOCKOPT\") to (ID . ARG-NAMES). ARG-NAMES comes
+   from the bpf_<name> wrapper; failing that, from the bpf_*_<name>
+   wrappers when they all agree on arity (setsockopt is implemented per
+   program type: bpf_sock_ops_setsockopt, bpf_sk_setsockopt, ...).
+   Otherwise it is :UNKNOWN."
+  (let ((wrappers (btf-helper-wrappers vmbtf))
+        (out      (make-hash-table :test 'equal)))
+    (maphash
+     (lambda (enum-name id)
+       (when (and (> (length enum-name) 9)
+                  (string= "BPF_FUNC_" enum-name :end2 9)
+                  (plusp id))
+         (let* ((helper (subseq enum-name 9))
+                (suffix (concatenate 'string "_" helper))
+                (args
+                  (or (gethash (concatenate 'string "bpf_" helper) wrappers)
+                      (let ((variants '()))
+                        (maphash (lambda (wname wargs)
+                                   (when (and (> (length wname) (length suffix))
+                                              (string= suffix wname
+                                                       :start2 (- (length wname)
+                                                                  (length suffix))))
+                                     (push (cons wname wargs) variants)))
+                                 wrappers)
+                        (if (and variants
+                                 (= 1 (length (remove-duplicates
+                                               (mapcar (lambda (v) (length (cdr v)))
+                                                       variants)))))
+                            (cdr (first (sort variants #'string< :key #'car)))
+                            :unknown)))))
+           (setf (gethash (string-upcase (substitute #\- #\_ helper)) out)
+                 (cons id (if (listp args)
+                              (mapcar (lambda (a) (substitute #\- #\_ a)) args)
+                              args))))))
+     (btf-enum-values vmbtf))
+    out))
+
 (defun btf-resolve-type (vmbtf type-id)
   "Resolve a BTF type through typedefs, const, volatile, etc.
    Returns the underlying kind, size, and name."
@@ -464,12 +538,17 @@
             (read-vmlinux-btf
              (or *vmlinux-btf-path* "/sys/kernel/btf/vmlinux")))))
 
+(defvar *kernel-helper-table* :unread
+  "The running kernel's helpers, from btf-helper-table: NIL when it has no
+   readable BTF, :UNREAD until first asked for.")
+
 (defun reset-vmlinux-btf-cache ()
   "Drop any cached parse of /sys/kernel/btf/vmlinux so the next
    import-kernel-struct (or context-field) expansion re-reads the running
    kernel's BTF. Call this when reusing a saved SBCL image on a host with a
    different kernel than the build host."
-  (setf *vmlinux-btf-cache* nil)
+  (setf *vmlinux-btf-cache* nil
+        *kernel-helper-table* :unread)
   (values))
 
 ;; Reset the cache automatically on every image restart so a Lisp image saved
@@ -491,6 +570,51 @@
                 (setf btf-cache (ensure-vmlinux-btf)))))
           (when btf-cache
             (btf-ctx-struct-fields btf-cache struct-name)))))
+
+;;; Install the BTF resolver for helper lookup. Returns nil (leaving
+;;; only the curated tables) when BTF is missing or won't parse: this
+;;; runs while loading Whistler and for every form head it expands, so
+;;; it must never signal.
+(setf whistler/compiler:*helper-btf-resolver*
+      (lambda ()
+        (when (eq *kernel-helper-table* :unread)
+          (setf *kernel-helper-table*
+                (ignore-errors
+                  (when (probe-file (or *vmlinux-btf-path* "/sys/kernel/btf/vmlinux"))
+                    (btf-helper-table (ensure-vmlinux-btf))))))
+        *kernel-helper-table*))
+
+;;; Give each kernel helper a Lisp function carrying its BTF argument
+;;; names, so the editor shows (setsockopt sk level optname optval optlen).
+;;; The stubs only document: helpers run in the kernel, not in Lisp. A
+;;; name that is already a function or macro, or that comes from CL
+;;; (bpf_loop → LOOP), keeps its definition.
+(defun install-helper-stubs ()
+  (let ((table (funcall whistler/compiler:*helper-btf-resolver*)))
+    (when table
+      (maphash
+       (lambda (name entry)
+         (destructuring-bind (id . args) entry
+           (multiple-value-bind (sym status) (find-symbol name '#:whistler)
+             (unless (or (eq status :inherited) (and sym (fboundp sym)))
+               (let* ((sym    (or sym (intern name '#:whistler)))
+                      (params (if (listp args)
+                                  (mapcar (lambda (a) (intern (string-upcase a) '#:whistler))
+                                          args)
+                                  '(&rest args)))
+                      (kernel (format nil "bpf_~a" (substitute #\_ #\- (string-downcase name)))))
+                 (setf (fdefinition sym)
+                       (compile nil
+                                `(lambda ,params
+                                   (declare (ignore ,@(remove '&rest params)))
+                                   (error "~a is BPF helper ~a (id ~d); call it inside defprog"
+                                          ',sym ,kernel ,id))))
+                 (setf (documentation sym 'function)
+                       (format nil "BPF helper ~a (id ~d), from the running kernel's BTF."
+                               kernel id)))))))
+       table))))
+
+(install-helper-stubs)
 
 (defmacro import-kernel-struct (struct-name &rest field-names)
   "Import a kernel struct from vmlinux BTF at macroexpand time.

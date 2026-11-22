@@ -104,6 +104,8 @@ Pure CL BPF loader — no libbpf, no CFFI. ASDF system `whistler/loader`. Key AP
 
 `deftracepoint` reads tracepoint format files from tracefs at macroexpand time: `(deftracepoint sched/sched-switch prev-pid prev-state next-pid)` → generates `(tp-prev-pid)` etc. `import-kernel-struct` reads `/sys/kernel/btf/vmlinux`: `(import-kernel-struct task_struct pid tgid)` → generates `(task-struct-pid ptr)` etc.
 
+BPF helpers also come from vmlinux BTF: `btf-helper-table` (`src/vmlinux.lisp`) reads every ID from `enum bpf_func_id` and each helper's arity and argument names from its `BPF_CALL_n` wrapper FUNC (`bpf_<name>`, five u64 params, unused ones named `__ur_N`), installed as `*helper-btf-resolver*`. The curated `*builtin-helpers*` / `*helper-arg-counts*` tables win where they have an entry and are the only source without BTF; a test checks them against the running kernel. BTF-only helpers never shadow a macro (`bpf_loop` vs `cl:loop`). `install-helper-stubs` defines a documentation function per helper in `whistler` so SLIME shows real arglists.
+
 Permissions: `CAP_BPF` + `CAP_PERFMON` loads/attaches **tracing** programs (kprobe, tracepoint, perf_event). **Networking** programs (XDP, TC/sched_cls) additionally need `CAP_NET_ADMIN` — without it, `BPF_PROG_LOAD` fails with `EPERM` (not a verifier rejection). Use `sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep /usr/bin/sbcl` instead of root to cover both. Tracepoint format files need `chmod a+r`. Note: `make test-torture`'s `has-cap-bpf-p` probes by loading a trivial *XDP* program, so with only `cap_bpf,cap_perfmon` it reports no-cap and the suite verifies compilation but **skips** the kernel-load assertions.
 
 Wildcard kprobes (`kprobe:tcp_*`) attach all matches in one

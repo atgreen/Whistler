@@ -42,6 +42,7 @@
     ("RINGBUF-SUBMIT"       . 132)
     ("RINGBUF-DISCARD"      . 133)
     ("GET-SOCKET-COOKIE"    . 46)
+    ("SETSOCKOPT"           . 49)
     ("GET-CURRENT-TASK-BTF" . 159)
     ("KTIME-GET-COARSE-NS"  . 161)
     ("KTIME-GET-BOOT-NS"    . 125)
@@ -82,14 +83,37 @@
     ("TRACE-PRINTK" . 3)
     ("RINGBUF-RESERVE" . 3) ("RINGBUF-SUBMIT" . 2) ("RINGBUF-DISCARD" . 2)
     ("RINGBUF-OUTPUT" . 4)
-    ("GET-SOCKET-COOKIE" . 1) ("GET-CURRENT-TASK-BTF" . 0)
+    ("GET-SOCKET-COOKIE" . 1) ("SETSOCKOPT" . 5) ("GET-CURRENT-TASK-BTF" . 0)
     ("KTIME-GET-COARSE-NS" . 0) ("KTIME-GET-BOOT-NS" . 0) ("KTIME-GET-TAI-NS" . 0)
     ("GET-STACKID" . 3)
     ;; sk_lookup helpers
     ("SK-LOOKUP-TCP" . 5) ("SK-LOOKUP-UDP" . 5)
     ("SK-RELEASE" . 1) ("SK-ASSIGN" . 3))
   "Expected argument counts for BPF helpers that users call directly.
-   BPF allows max 5 args (R1-R5). Helpers not listed here are not checked.")
+   BPF allows max 5 args (R1-R5). Helpers not listed here are checked
+   against the running kernel's BTF when it has their arity.")
+
+(defvar *helper-btf-resolver* nil
+  "When non-nil, a function of no arguments returning a hash table that
+   maps a helper's Lisp name (\"GET-CURRENT-PID-TGID\") to
+   (ID . ARG-NAMES) for every helper the running kernel's BTF describes.
+   ARG-NAMES is a list of strings, or :UNKNOWN when BTF names the helper
+   but carries no prototype for it. Set by vmlinux.lisp at load time.
+   The curated tables above win wherever they have an entry.")
+
+(defun kernel-helper (name)
+  "The running kernel's (ID . ARG-NAMES) for helper NAME, or NIL."
+  (when *helper-btf-resolver*
+    (let ((table (funcall *helper-btf-resolver*)))
+      (when table
+        (values (gethash name table))))))
+
+(defun helper-arg-count (name)
+  "Expected argument count for helper NAME, or NIL when unknown."
+  (or (cdr (assoc name *helper-arg-counts* :test #'string=))
+      (let ((args (cdr (kernel-helper name))))
+        (when (listp args)
+          (length args)))))
 
 ;;; Known kfuncs
 ;;;
@@ -376,10 +400,14 @@
            (values ftype foffset struct-name c-field)))))))
 
 (defun builtin-helper-p (sym)
-  "Return the helper ID if SYM names a known BPF helper, or NIL."
+  "Return the helper ID if SYM names a known BPF helper, or NIL.
+   Helpers known only from the kernel's BTF never hide a macro, so
+   bpf_loop doesn't stop LOOP expanding."
   (and (symbolp sym)
-       (cdr (assoc (symbol-name sym) *builtin-helpers*
-                   :test #'string=))))
+       (let ((name (symbol-name sym)))
+         (or (cdr (assoc name *builtin-helpers* :test #'string=))
+             (and (not (macro-function sym))
+                  (car (kernel-helper name)))))))
 
 ;;; Builtin form recognition
 

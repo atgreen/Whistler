@@ -79,6 +79,7 @@
 (defpackage #:whistler/compiler
   (:use #:cl #:whistler/bpf)
   (:export #:whistler-error #:*helper-arg-counts*
+           #:*helper-btf-resolver* #:kernel-helper #:helper-arg-count
            #:make-compilation-unit #:cu-insns #:cu-maps
            #:cu-section #:cu-name #:cu-license #:cu-map-relocs #:cu-core-relocs #:cu-kfunc-relocs
            #:whistler-macroexpand #:constant-fold-sexpr #:resolve-map-type

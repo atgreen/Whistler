@@ -13,7 +13,34 @@ Arguments are passed in registers R1--R5 and the return value is in R0.
 
 The compiler validates argument counts at compile time.
 
-## Available helpers
+## Every helper the kernel has
+
+Whistler reads the running kernel's helper list from
+`/sys/kernel/btf/vmlinux` at compile time, so you can call any helper the
+kernel provides — not only the ones in the table below. The name is the
+kernel's minus the `bpf_` prefix, with hyphens for underscores:
+`bpf_get_numa_node_id` is `(get-numa-node-id)`, `bpf_setsockopt` is
+`(setsockopt ...)`.
+
+BTF also gives each helper's argument names, which Whistler uses to
+check the argument count and to define a documentation stub per helper.
+In an editor connected through SLIME or Sly, typing `(setsockopt` shows
+`(setsockopt sk level optname optval optlen)`. The stubs live in the
+`whistler` package; calling one from ordinary Lisp code signals an error,
+because helpers run in the kernel.
+
+BTF does not record argument *types*: the verifier checks those when the
+program loads. A few helpers (`get-prandom-u32`, `redirect-map`,
+`probe-read`, ...) are implemented under kernel names BTF can't tie back
+to the helper; they are still callable, but their argument count is
+checked only if the table below lists it.
+
+A helper name never hides a macro: `bpf_loop` exists, but `(loop ...)`
+in a program is still CL's `loop`.
+
+Without a readable vmlinux BTF, only the table below is available.
+
+## Curated helpers
 
 | Helper | ID | Args | Description |
 |--------|----|------|-------------|
@@ -35,6 +62,7 @@ The compiler validates argument counts at compile time.
 | `get-current-task` | 35 | 0 | Pointer to current task_struct |
 | `probe-read-str` | 45 | 3 | Read kernel string |
 | `get-socket-cookie` | 47 | 1 | Socket cookie for tracking |
+| `setsockopt` | 49 | 5 | Set a socket option (sockops, cgroup sockopt) |
 | `get-current-cgroup-id` | 80 | 0 | Current cgroup v2 ID |
 | `probe-read-user` | 112 | 3 | Read user-space memory |
 | `probe-read-kernel` | 113 | 3 | Read kernel memory (modern) |
