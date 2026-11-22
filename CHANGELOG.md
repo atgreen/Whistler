@@ -23,6 +23,12 @@ applies when BTF is missing, and a helper name never hides a macro
 
 - **`import-kernel-struct` failed on every kernel** with "too many
   elements" since BTF field records grew a type id.
+- **Three helper IDs were wrong**, so calls compiled to a different
+  helper: `get-current-task-btf` (159 → 158, was `bprm_opts_set`),
+  `ktime-get-coarse-ns` (161 → 160, was `ima_inode_hash`) and
+  `ktime-get-tai-ns` (226 → 208). bpftrace's `nsecs(tai)` and
+  `nsecs(coarse)` used the last two. `perf-event-output` now takes its
+  five arguments instead of three.
 
 ## 1.15.0 — 2026-09-16
 

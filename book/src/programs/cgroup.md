@@ -63,10 +63,10 @@ The following helpers are available in cgroup programs:
 
 | Helper | ID | Description |
 |--------|----|-------------|
-| `get-socket-cookie` | 47 | Unique cookie identifying the socket |
+| `get-socket-cookie` | 46 | Unique cookie identifying the socket |
 | `get-current-pid-tgid` | 14 | PID and TGID of current task |
 | `get-current-uid-gid` | 15 | UID and GID of current task |
-| `ktime-get-coarse-ns` | 161 | Coarse monotonic timestamp |
+| `ktime-get-coarse-ns` | 160 | Coarse monotonic timestamp |
 
 ## Attachment
 

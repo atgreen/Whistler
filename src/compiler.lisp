@@ -43,10 +43,10 @@
     ("RINGBUF-DISCARD"      . 133)
     ("GET-SOCKET-COOKIE"    . 46)
     ("SETSOCKOPT"           . 49)
-    ("GET-CURRENT-TASK-BTF" . 159)
-    ("KTIME-GET-COARSE-NS"  . 161)
+    ("GET-CURRENT-TASK-BTF" . 158)
+    ("KTIME-GET-COARSE-NS"  . 160)
     ("KTIME-GET-BOOT-NS"    . 125)
-    ("KTIME-GET-TAI-NS"     . 226)
+    ("KTIME-GET-TAI-NS"     . 208)
     ("GET-STACKID"          . 27)
     ;; bpf_d_path(struct path *path, char *buf, u32 sz) — only
     ;; usable from specific LSM/fmod-style probes; for general
@@ -79,7 +79,7 @@
     ("GET-SMP-PROCESSOR-ID" . 0) ("GET-CURRENT-CGROUP-ID" . 0)
     ("GET-CURRENT-PID-TGID" . 0) ("GET-CURRENT-UID-GID" . 0)
     ("GET-CURRENT-COMM" . 2)
-    ("REDIRECT" . 2) ("PERF-EVENT-OUTPUT" . 3) ("SKB-LOAD-BYTES" . 4)
+    ("REDIRECT" . 2) ("PERF-EVENT-OUTPUT" . 5) ("SKB-LOAD-BYTES" . 4)
     ("TRACE-PRINTK" . 3)
     ("RINGBUF-RESERVE" . 3) ("RINGBUF-SUBMIT" . 2) ("RINGBUF-DISCARD" . 2)
     ("RINGBUF-OUTPUT" . 4)

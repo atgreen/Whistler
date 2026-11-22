@@ -57,11 +57,11 @@ Without a readable vmlinux BTF, only the table below is available.
 | `get-current-uid-gid` | 15 | 0 | UID in low 32, GID in high 32 |
 | `get-current-comm` | 16 | 2 | Copy task comm to buffer |
 | `redirect` | 23 | 2 | Redirect packet to ifindex |
-| `perf-event-output` | 25 | 3 | Send data via perf event |
-| `skb-load-bytes` | 26 | 3 | Load bytes from skb |
+| `perf-event-output` | 25 | 5 | Send data via perf event |
+| `skb-load-bytes` | 26 | 4 | Load bytes from skb |
 | `get-current-task` | 35 | 0 | Pointer to current task_struct |
 | `probe-read-str` | 45 | 3 | Read kernel string |
-| `get-socket-cookie` | 47 | 1 | Socket cookie for tracking |
+| `get-socket-cookie` | 46 | 1 | Socket cookie for tracking |
 | `setsockopt` | 49 | 5 | Set a socket option (sockops, cgroup sockopt) |
 | `get-current-cgroup-id` | 80 | 0 | Current cgroup v2 ID |
 | `probe-read-user` | 112 | 3 | Read user-space memory |
@@ -71,8 +71,8 @@ Without a readable vmlinux BTF, only the table below is available.
 | `ringbuf-reserve` | 131 | 3 | Reserve ring buffer space |
 | `ringbuf-submit` | 132 | 2 | Submit ring buffer entry |
 | `ringbuf-discard` | 133 | 2 | Discard ring buffer entry |
-| `get-current-task-btf` | 159 | 0 | Current task_struct (BTF-aware) |
-| `ktime-get-coarse-ns` | 161 | 0 | Coarse monotonic clock |
+| `get-current-task-btf` | 158 | 0 | Current task_struct (BTF-aware) |
+| `ktime-get-coarse-ns` | 160 | 0 | Coarse monotonic clock |
 
 Map helpers (1--3) and `tail-call` (12) are called through dedicated
 Whistler forms rather than by name. The table lists them for

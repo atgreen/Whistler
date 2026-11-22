@@ -340,6 +340,24 @@
        (progn ,@body)
        (skip "no readable vmlinux BTF")))
 
+(test curated-helpers-agree-with-kernel-btf
+  "The curated helper tables are the fallback when BTF is missing, so
+   they must match the kernel wherever BTF can check them. TRACE-PRINTK
+   takes fmt, fmt-size and up to three arguments; the table pins three."
+  (with-kernel-helpers
+    (dolist (entry whistler/compiler:*builtin-helpers*)
+      (let ((kernel (whistler/compiler:kernel-helper (car entry))))
+        (when kernel
+          (is (= (car kernel) (cdr entry))
+              "~a: curated id ~d, kernel id ~d"
+              (car entry) (cdr entry) (car kernel)))))
+    (dolist (entry whistler/compiler:*helper-arg-counts*)
+      (let ((args (cdr (whistler/compiler:kernel-helper (car entry)))))
+        (when (and (listp args) (string/= (car entry) "TRACE-PRINTK"))
+          (is (= (length args) (cdr entry))
+              "~a: curated arity ~d, kernel arity ~d"
+              (car entry) (cdr entry) (length args)))))))
+
 (test kernel-only-helper-compiles-to-its-btf-id
   "get_numa_node_id isn't in the curated table; BTF supplies its id."
   (with-kernel-helpers
