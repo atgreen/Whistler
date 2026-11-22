@@ -2,6 +2,13 @@
 
 All notable user-facing changes per release. Newest first.
 
+## Unreleased
+
+### Bug Fixes
+
+- **`import-kernel-struct` failed on every kernel** with "too many
+  elements" since BTF field records grew a type id.
+
 ## 1.15.0 — 2026-09-16
 
 A correctness release, and a larger one than 1.14.0. The differential

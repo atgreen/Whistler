@@ -314,3 +314,14 @@
                (is (= 2 (whistler::flow-key-record-dst decoded)))))
         (setf (symbol-function 'whistler/loader:map-delete) orig-delete
               (symbol-function 'whistler/loader:map-get-next-key) orig-next)))))
+
+(test import-kernel-struct-expands-against-running-kernel
+  "BTF field records carry a 6th element (the member's type id); the
+   accessor generator must accept it. Needs a readable vmlinux BTF."
+  (if (probe-file "/sys/kernel/btf/vmlinux")
+      (let ((expansion (macroexpand-1
+                        '(whistler:import-kernel-struct whistler::task_struct
+                          whistler::pid whistler::tgid))))
+        (is (search "TASK-STRUCT-PID"
+                    (prin1-to-string expansion))))
+      (skip "no /sys/kernel/btf/vmlinux")))

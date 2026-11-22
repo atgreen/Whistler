@@ -538,8 +538,10 @@
                 forms))
         ;; Generate accessors with type checking
         (dolist (field fields)
-          (destructuring-bind (c-fname bpf-type byte-offset size resolved-name) field
-            (declare (ignore size))
+          (destructuring-bind (c-fname bpf-type byte-offset size resolved-name
+                               type-id)
+              field
+            (declare (ignore size type-id))
             (let* ((lisp-fname (substitute #\- #\_ c-fname))
                    (accessor (intern (format nil "~a-~a"
                                             (symbol-name lisp-struct-name)
