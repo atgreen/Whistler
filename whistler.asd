@@ -19,6 +19,7 @@
   :components ((:file "packages")
                (:file "bpf")
                (:file "elf")
+               (:file "helper-table")
                (:file "compiler")
                (:file "btf")
                (:file "ir")
@@ -31,6 +32,7 @@
                (:file "whistler")
                (:file "protocols")
                (:file "vmlinux")
+               (:file "helpers")
                (:file "codegen")))
 
 (defsystem "whistler/loader"

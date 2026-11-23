@@ -1262,18 +1262,18 @@
        :what (format nil "unknown BPF helper: ~a" helper-name)
        :where (format nil "(~a ...)" helper-name)
        :expected "a known BPF helper function"
-       :hint (format nil "known helpers: ~{~a~^, ~}, plus any in the running kernel's BTF"
-                     (mapcar #'car whistler/compiler:*builtin-helpers*))))
+       :hint "a helper is the kernel's name without bpf_, hyphens for underscores: bpf_get_current_pid_tgid is (get-current-pid-tgid); (apropos \"\" :whistler/helpers) lists them"))
     ;; Check argument count
-    (let ((expected-count (whistler/compiler:helper-arg-count
-                           (symbol-name helper-name))))
-      (when (and expected-count (/= (length args) expected-count))
-        (whistler/compiler:whistler-error
-         :what (format nil "~a expects ~d argument~:p, got ~d"
-                       helper-name expected-count (length args))
-         :where (format nil "(~a~{ ~s~})" helper-name args)
-         :expected (format nil "(~a~{~* ARG~})" helper-name
-                           (make-list expected-count)))))
+    (let ((name (symbol-name helper-name)))
+      (multiple-value-bind (min max) (whistler/compiler:helper-arity name)
+        (when (and min (not (<= min (length args) max)))
+          (whistler/compiler:whistler-error
+           :what (format nil "~a expects ~d~:[~*~;-~d~] argument~:p, got ~d"
+                         helper-name min (/= min max) max (length args))
+           :where (format nil "(~a~{ ~s~})" helper-name args)
+           :expected (format nil "(~(~a~)~{ ~a~}~:[~; ...~])" helper-name
+                             (whistler/compiler:helper-arg-names name) (/= min max))
+           :hint (whistler/compiler:helper-prototype name)))))
     ;; Check probe-read size argument (arg 2) against 512-byte stack limit
     (when (and (member (symbol-name helper-name)
                        '("PROBE-READ-KERNEL" "PROBE-READ-USER"

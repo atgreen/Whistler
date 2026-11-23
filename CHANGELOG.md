@@ -6,18 +6,40 @@ All notable user-facing changes per release. Newest first.
 
 ### New Features
 
-#### Every kernel helper, from BTF
+#### Every BPF helper
 
-Whistler now reads the running kernel's helpers from
-`/sys/kernel/btf/vmlinux` when it compiles: every ID in `enum
-bpf_func_id`, and each helper's arity and argument names from its
-`BPF_CALL_n` wrapper. Any helper the kernel has can be called by name —
+All 211 helpers in the kernel's UAPI header can be called by name —
 `(get-numa-node-id)`, `(setsockopt ...)`, `(sock-ops-cb-flags-set ...)` —
-and its argument count is checked. Each helper also gets a stub Lisp
-function with the kernel's argument names, so SLIME and Sly show
-`(setsockopt sk level optname optval optlen)`. The curated table still
-applies when BTF is missing, and a helper name never hides a macro
-(`bpf_loop` leaves `loop` alone).
+not just the 40 Whistler used to list by hand, on any machine: the list
+is generated from `linux/bpf.h` into `src/helper-table.lisp` and shipped,
+so it needs neither kernel headers nor BTF. Each call's argument count
+is checked against the helper's prototype, and the error shows it:
+
+```
+error: SETSOCKOPT expects 5 arguments, got 4
+expected: (setsockopt bpf-socket level optname optval optlen)
+hint: long bpf_setsockopt(void *bpf_socket, int level, int optname, void *optval, int optlen)
+```
+
+`trace-printk` now takes 2–5 arguments, as the kernel does, instead of
+exactly 3. Helpers newer than the shipped table come from the running
+kernel's BTF. A helper name never hides a macro: `bpf_loop` exists, but
+`(loop ...)` is still CL's. Maintainers refresh the table with
+`make helper-table`.
+
+The new package `whistler/helpers` exports one function per helper,
+with its argument names and its C prototype as documentation, so SLIME
+and Sly show `(setsockopt bpf-socket level optname optval optlen)`. It is
+for the editor only: helper calls compile by name in any package.
+
+#### One user package
+
+`whistler-user` is now the package for interactive work, with or without
+the loader: it uses `whistler` and `whistler/helpers`, and loading
+`whistler/loader` adds that too. `whistler-loader-user` is a nickname for
+it, so existing `(in-package #:whistler-loader-user)` code keeps working.
+To set up your own package, add `#:whistler/helpers` and
+`#:whistler/loader` to its `:use` list (see the installation chapter).
 
 #### sockops programs
 

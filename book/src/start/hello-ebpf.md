@@ -86,7 +86,7 @@ using `whistler/loader`:
 
 ```lisp
 (asdf:load-system "whistler/loader")
-(in-package #:whistler-loader-user)
+(in-package #:whistler-user)
 
 (with-bpf-object (obj "count.bpf.o")
   (attach-obj-xdp obj "count_packets" "eth0")
@@ -102,7 +102,7 @@ using `whistler/loader`:
 The most Lisp-native approach compiles and loads in one form:
 
 ```lisp
-(in-package #:whistler-loader-user)
+(in-package #:whistler-user)
 
 (with-bpf-session ()
   (bpf:map pkt-count :type :array

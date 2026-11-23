@@ -11,36 +11,51 @@ Arguments are passed in registers R1--R5 and the return value is in R0.
 (ringbuf-reserve map-name size flags)       ; 3 args (special: map arg)
 ```
 
-The compiler validates argument counts at compile time.
+The compiler checks each call's argument count.
 
 ## Every helper the kernel has
 
-Whistler reads the running kernel's helper list from
-`/sys/kernel/btf/vmlinux` at compile time, so you can call any helper the
-kernel provides — not only the ones in the table below. The name is the
+Every helper in the kernel's UAPI header can be called. The name is the
 kernel's minus the `bpf_` prefix, with hyphens for underscores:
 `bpf_get_numa_node_id` is `(get-numa-node-id)`, `bpf_setsockopt` is
 `(setsockopt ...)`.
 
-BTF also gives each helper's argument names, which Whistler uses to
-check the argument count and to define a documentation stub per helper.
-In an editor connected through SLIME or Sly, typing `(setsockopt` shows
-`(setsockopt sk level optname optval optlen)`. The stubs live in the
-`whistler` package; calling one from ordinary Lisp code signals an error,
-because helpers run in the kernel.
+The list comes from `src/helper-table.lisp`, generated from
+`linux/bpf.h` and shipped with Whistler, so every helper is available
+whether or not the machine has kernel headers or BTF. Helper IDs are
+kernel ABI and never change. For each helper the table records its ID,
+argument names and C prototype; the argument count is checked, and
+`trace-printk`, the one variadic helper, takes its format, the format's
+size, and up to three values. Argument *types* are left to the verifier,
+which checks them when the program loads.
 
-BTF does not record argument *types*: the verifier checks those when the
-program loads. A few helpers (`get-prandom-u32`, `redirect-map`,
-`probe-read`, ...) are implemented under kernel names BTF can't tie back
-to the helper; they are still callable, but their argument count is
-checked only if the table below lists it.
+A helper newer than the table is still available when the running
+kernel has BTF: Whistler reads `/sys/kernel/btf/vmlinux` at compile
+time and takes its ID and arity from there. Maintainers refresh the
+table with `make helper-table` (see `scripts/gen-helper-table.lisp`).
 
 A helper name never hides a macro: `bpf_loop` exists, but `(loop ...)`
-in a program is still CL's `loop`.
+in a program is still CL's `loop`, and a macro of your own named like a
+helper expands as usual.
 
-Without a readable vmlinux BTF, only the table below is available.
+## Argument lists in your editor
 
-## Curated helpers
+The package `whistler/helpers` exports one function per helper, carrying
+its argument names, with its C prototype as documentation. In an editor
+connected through SLIME or Sly, typing `(setsockopt` shows
+`(setsockopt bpf-socket level optname optval optlen)`, and describing it
+shows `long bpf_setsockopt(void *bpf_socket, int level, ...)`.
+
+`whistler-user` uses `whistler/helpers`. To get the same in your own
+package, add it to the `:use` list (see
+[Using Whistler from your own package](../start/installation.md#using-whistler-from-your-own-package)).
+Prefer `:use` over `:import-from` of particular helpers: a helper newer
+than the table exists only on kernels that have it. The functions only
+document; calling one from ordinary Lisp signals an error, because
+helpers run in the kernel. Compiling doesn't need the package at all:
+a helper call is recognized by name in any package.
+
+## Common helpers
 
 | Helper | ID | Args | Description |
 |--------|----|------|-------------|
@@ -49,7 +64,7 @@ Without a readable vmlinux BTF, only the table below is available.
 | `map-delete-elem` | 3 | -- | (use `map-delete` instead) |
 | `probe-read` | 4 | 3 | Read kernel memory (legacy) |
 | `ktime-get-ns` | 5 | 0 | Monotonic clock, nanoseconds |
-| `trace-printk` | 6 | 3 | Debug printf to trace_pipe |
+| `trace-printk` | 6 | 2--5 | Debug printf to trace_pipe (format, its size, up to 3 values) |
 | `get-prandom-u32` | 7 | 0 | Pseudo-random u32 |
 | `get-smp-processor-id` | 8 | 0 | Current CPU number |
 | `tail-call` | 12 | -- | (use the `tail-call` form instead) |

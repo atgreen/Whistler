@@ -665,3 +665,12 @@
          (whistler/loader::section-to-prog-type "sockops")))
   (is (= whistler/loader::+bpf-cgroup-sock-ops+
          (whistler/loader::section-to-expected-attach-type "sockops"))))
+
+(test whistler-user-is-the-one-user-package
+  "Loading the loader adds it to whistler-user; whistler-loader-user is
+   the same package under its old name."
+  (is (eq (find-package '#:whistler-user) (find-package '#:whistler-loader-user)))
+  (is (eq 'whistler/loader:with-bpf-session
+          (find-symbol "WITH-BPF-SESSION" '#:whistler-user)))
+  (is (eq 'whistler/helpers:setsockopt
+          (find-symbol "SETSOCKOPT" '#:whistler-user))))

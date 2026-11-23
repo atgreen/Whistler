@@ -60,22 +60,23 @@ or `nil`:
 
 ## Package setup
 
-The easiest setup is to work in `whistler-loader-user`, which already imports
-the compiler and loader entry points with the right shadowing in place:
+The easiest setup is to work in `whistler-user`. Once the loader is loaded
+it has the compiler, the loader and every BPF helper, with the right
+shadowing in place:
 
 ```lisp
 (asdf:load-system "whistler/loader")
-(in-package #:whistler-loader-user)
+(in-package #:whistler-user)
 ```
 
-If you want your own application package, use `whistler-loader-user` as the
-reference layout instead of rebuilding the package story from scratch.
+For your own application package, see
+[Using Whistler from your own package](../start/installation.md#using-whistler-from-your-own-package).
 
 ## Kprobe example
 
 ```lisp
 (asdf:load-system "whistler/loader")
-(in-package #:whistler-loader-user)
+(in-package #:whistler-user)
 
 (whistler:defstruct call-event
   (pid u32)

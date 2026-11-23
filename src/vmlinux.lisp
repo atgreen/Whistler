@@ -208,7 +208,10 @@
 ;;; bpf_<name>(u64, u64, u64, u64, u64): the n real parameters keep their
 ;;; names and the unused slots are called __ur_1, __ur_2, ... So the
 ;;; wrapper's FUNC_PROTO gives each helper's arity and argument names,
-;;; though not its C types -- every slot is u64.
+;;; though not its C types -- every slot is u64. It can also overcount:
+;;; bpf_timer_set_callback's wrapper takes a third argument, aux, that the
+;;; verifier supplies. So this is only for helpers newer than
+;;; *uapi-helpers*, whose header prototypes are what programs call.
 
 (defun btf-helper-wrappers (vmbtf)
   "Hash table: name of every five-parameter bpf_* FUNC → its real
@@ -571,10 +574,10 @@
           (when btf-cache
             (btf-ctx-struct-fields btf-cache struct-name)))))
 
-;;; Install the BTF resolver for helper lookup. Returns nil (leaving
-;;; only the curated tables) when BTF is missing or won't parse: this
-;;; runs while loading Whistler and for every form head it expands, so
-;;; it must never signal.
+;;; Install the BTF resolver, which supplies helpers newer than
+;;; *uapi-helpers*. It returns nil when BTF is missing or won't parse:
+;;; it runs while loading Whistler and for every form head it expands,
+;;; so it must never signal.
 (setf whistler/compiler:*helper-btf-resolver*
       (lambda ()
         (when (eq *kernel-helper-table* :unread)
@@ -583,38 +586,6 @@
                   (when (probe-file (or *vmlinux-btf-path* "/sys/kernel/btf/vmlinux"))
                     (btf-helper-table (ensure-vmlinux-btf))))))
         *kernel-helper-table*))
-
-;;; Give each kernel helper a Lisp function carrying its BTF argument
-;;; names, so the editor shows (setsockopt sk level optname optval optlen).
-;;; The stubs only document: helpers run in the kernel, not in Lisp. A
-;;; name that is already a function or macro, or that comes from CL
-;;; (bpf_loop → LOOP), keeps its definition.
-(defun install-helper-stubs ()
-  (let ((table (funcall whistler/compiler:*helper-btf-resolver*)))
-    (when table
-      (maphash
-       (lambda (name entry)
-         (destructuring-bind (id . args) entry
-           (multiple-value-bind (sym status) (find-symbol name '#:whistler)
-             (unless (or (eq status :inherited) (and sym (fboundp sym)))
-               (let* ((sym    (or sym (intern name '#:whistler)))
-                      (params (if (listp args)
-                                  (mapcar (lambda (a) (intern (string-upcase a) '#:whistler))
-                                          args)
-                                  '(&rest args)))
-                      (kernel (format nil "bpf_~a" (substitute #\_ #\- (string-downcase name)))))
-                 (setf (fdefinition sym)
-                       (compile nil
-                                `(lambda ,params
-                                   (declare (ignore ,@(remove '&rest params)))
-                                   (error "~a is BPF helper ~a (id ~d); call it inside defprog"
-                                          ',sym ,kernel ,id))))
-                 (setf (documentation sym 'function)
-                       (format nil "BPF helper ~a (id ~d), from the running kernel's BTF."
-                               kernel id)))))))
-       table))))
-
-(install-helper-stubs)
 
 (defmacro import-kernel-struct (struct-name &rest field-names)
   "Import a kernel struct from vmlinux BTF at macroexpand time.

@@ -18,7 +18,7 @@
 
 (asdf:load-system "whistler/loader")
 
-(in-package #:whistler-loader-user)
+(in-package #:whistler-user)
 
 (whistler:deftracepoint sched/sched-process-fork parent-pid child-pid)
 

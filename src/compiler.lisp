@@ -13,85 +13,25 @@
 ;;; used by the SSA pipeline (lower.lisp → ssa-opt.lisp → emit.lisp).
 
 ;;; Helper function table
+;;;
+;;; *uapi-helpers* (src/helper-table.lisp, generated from the kernel's UAPI
+;;; header by scripts/gen-helper-table.lisp) lists every helper with its ID,
+;;; argument names and C prototype. Helper IDs are kernel ABI and never
+;;; change, so the table is right on any kernel; it just lacks helpers newer
+;;; than the header. Those come from the running kernel's BTF, through
+;;; *helper-btf-resolver*.
+
+(defparameter *uapi-helper-index*
+  (let ((index (make-hash-table :test 'equal)))
+    (dolist (entry *uapi-helpers* index)
+      (setf (gethash (car entry) index) (cdr entry))))
+  "Lisp helper name → its *uapi-helpers* plist.")
 
 (defparameter *builtin-helpers*
-  '(("MAP-LOOKUP-ELEM"      . 1)
-    ("MAP-UPDATE-ELEM"      . 2)
-    ("MAP-DELETE-ELEM"      . 3)
-    ("PROBE-READ"           . 4)
-    ("KTIME-GET-NS"         . 5)
-    ("TRACE-PRINTK"         . 6)
-    ("GET-PRANDOM-U32"      . 7)
-    ("GET-SMP-PROCESSOR-ID" . 8)
-    ("TAIL-CALL"            . 12)
-    ("GET-CURRENT-PID-TGID" . 14)
-    ("GET-CURRENT-UID-GID"  . 15)
-    ("GET-CURRENT-COMM"     . 16)
-    ("REDIRECT"             . 23)
-    ("PERF-EVENT-OUTPUT"    . 25)
-    ("SKB-LOAD-BYTES"       . 26)
-    ("PROBE-READ-STR"       . 45)
-    ("GET-CURRENT-TASK"     . 35)
-    ("GET-CURRENT-CGROUP-ID" . 80)
-    ("PROBE-READ-KERNEL"    . 113)
-    ("PROBE-READ-USER"      . 112)
-    ("PROBE-READ-USER-STR"  . 114)
-    ("PROBE-READ-KERNEL-STR" . 115)
-    ("RINGBUF-OUTPUT"       . 130)
-    ("RINGBUF-RESERVE"      . 131)
-    ("RINGBUF-SUBMIT"       . 132)
-    ("RINGBUF-DISCARD"      . 133)
-    ("GET-SOCKET-COOKIE"    . 46)
-    ("SETSOCKOPT"           . 49)
-    ("GET-CURRENT-TASK-BTF" . 158)
-    ("KTIME-GET-COARSE-NS"  . 160)
-    ("KTIME-GET-BOOT-NS"    . 125)
-    ("KTIME-GET-TAI-NS"     . 208)
-    ("GET-STACKID"          . 27)
-    ;; bpf_d_path(struct path *path, char *buf, u32 sz) — only
-    ;; usable from specific LSM/fmod-style probes; for general
-    ;; kprobe scripts the verifier rejects. We expose it under
-    ;; bpftrace's `path()' macro and let the verifier surface the
-    ;; per-probe limitation.
-    ("D-PATH"               . 147)
-    ("SEND-SIGNAL"          . 109)
-    ("OVERRIDE-RETURN"      . 58)
-    ("JIFFIES64"            . 118)
-    ("PER-CPU-PTR"          . 153)
-    ;; sk_lookup helpers — used by BPF_PROG_TYPE_SK_LOOKUP programs to
-    ;; redirect connection establishment to a chosen socket.
-    ("SK-LOOKUP-TCP"        . 84)
-    ("SK-LOOKUP-UDP"        . 85)
-    ("SK-RELEASE"           . 86)
-    ("SK-ASSIGN"            . 124))
-  "BPF helper functions: string name → helper ID.
-   Single source of truth — referenced by the SSA pipeline via lower.lisp.")
-
-(defparameter *helper-arg-counts*
-  '(("PROBE-READ" . 3) ("PROBE-READ-USER" . 3) ("PROBE-READ-KERNEL" . 3)
-    ("PROBE-READ-STR" . 3) ("PROBE-READ-USER-STR" . 3)
-    ("PROBE-READ-KERNEL-STR" . 3)
-    ("D-PATH" . 3)
-    ("SEND-SIGNAL" . 1) ("OVERRIDE-RETURN" . 2)
-    ("JIFFIES64" . 0)
-    ("PER-CPU-PTR" . 2)
-    ("KTIME-GET-NS" . 0) ("GET-PRANDOM-U32" . 0) ("GET-CURRENT-TASK" . 0)
-    ("GET-SMP-PROCESSOR-ID" . 0) ("GET-CURRENT-CGROUP-ID" . 0)
-    ("GET-CURRENT-PID-TGID" . 0) ("GET-CURRENT-UID-GID" . 0)
-    ("GET-CURRENT-COMM" . 2)
-    ("REDIRECT" . 2) ("PERF-EVENT-OUTPUT" . 5) ("SKB-LOAD-BYTES" . 4)
-    ("TRACE-PRINTK" . 3)
-    ("RINGBUF-RESERVE" . 3) ("RINGBUF-SUBMIT" . 2) ("RINGBUF-DISCARD" . 2)
-    ("RINGBUF-OUTPUT" . 4)
-    ("GET-SOCKET-COOKIE" . 1) ("SETSOCKOPT" . 5) ("GET-CURRENT-TASK-BTF" . 0)
-    ("KTIME-GET-COARSE-NS" . 0) ("KTIME-GET-BOOT-NS" . 0) ("KTIME-GET-TAI-NS" . 0)
-    ("GET-STACKID" . 3)
-    ;; sk_lookup helpers
-    ("SK-LOOKUP-TCP" . 5) ("SK-LOOKUP-UDP" . 5)
-    ("SK-RELEASE" . 1) ("SK-ASSIGN" . 3))
-  "Expected argument counts for BPF helpers that users call directly.
-   BPF allows max 5 args (R1-R5). Helpers not listed here are checked
-   against the running kernel's BTF when it has their arity.")
+  (mapcar (lambda (entry) (cons (car entry) (getf (cdr entry) :id)))
+          *uapi-helpers*)
+  "Every helper in the UAPI header, as (NAME . ID). Helpers newer than the
+   header resolve through BTF and are not listed here.")
 
 (defvar *helper-btf-resolver* nil
   "When non-nil, a function of no arguments returning a hash table that
@@ -99,7 +39,7 @@
    (ID . ARG-NAMES) for every helper the running kernel's BTF describes.
    ARG-NAMES is a list of strings, or :UNKNOWN when BTF names the helper
    but carries no prototype for it. Set by vmlinux.lisp at load time.
-   The curated tables above win wherever they have an entry.")
+   *uapi-helpers* wins wherever it has an entry.")
 
 (defun kernel-helper (name)
   "The running kernel's (ID . ARG-NAMES) for helper NAME, or NIL."
@@ -108,12 +48,34 @@
       (when table
         (values (gethash name table))))))
 
-(defun helper-arg-count (name)
-  "Expected argument count for helper NAME, or NIL when unknown."
-  (or (cdr (assoc name *helper-arg-counts* :test #'string=))
-      (let ((args (cdr (kernel-helper name))))
-        (when (listp args)
-          (length args)))))
+(defun helper-id (name)
+  "The ID of the helper whose Lisp name is NAME, or NIL."
+  (let ((uapi (gethash name *uapi-helper-index*)))
+    (if uapi
+        (getf uapi :id)
+        (car (kernel-helper name)))))
+
+(defun helper-arg-names (name)
+  "Helper NAME's argument names, or :UNKNOWN when only its ID is known."
+  (let ((uapi (gethash name *uapi-helper-index*))
+        (kernel (kernel-helper name)))
+    (cond (uapi (getf uapi :args))
+          (kernel (cdr kernel))
+          (t :unknown))))
+
+(defun helper-arity (name)
+  "(values MIN MAX) arguments for helper NAME, or NIL when unknown. MAX
+   exceeds MIN only for a variadic helper such as trace_printk, which
+   takes up to the five argument registers."
+  (let ((uapi (gethash name *uapi-helper-index*))
+        (args (helper-arg-names name)))
+    (when (listp args)
+      (values (length args)
+              (if (getf uapi :variadic) 5 (length args))))))
+
+(defun helper-prototype (name)
+  "Helper NAME's C prototype from the UAPI header, or NIL."
+  (getf (gethash name *uapi-helper-index*) :prototype))
 
 ;;; Known kfuncs
 ;;;
@@ -490,13 +452,10 @@
 
 (defun builtin-helper-p (sym)
   "Return the helper ID if SYM names a known BPF helper, or NIL.
-   Helpers known only from the kernel's BTF never hide a macro, so
-   bpf_loop doesn't stop LOOP expanding."
+   A helper never hides a macro, so bpf_loop doesn't stop LOOP expanding."
   (and (symbolp sym)
-       (let ((name (symbol-name sym)))
-         (or (cdr (assoc name *builtin-helpers* :test #'string=))
-             (and (not (macro-function sym))
-                  (car (kernel-helper name)))))))
+       (not (macro-function sym))
+       (helper-id (symbol-name sym))))
 
 ;;; Builtin form recognition
 

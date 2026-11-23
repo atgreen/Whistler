@@ -7,7 +7,7 @@ event consumption in a single Lisp file, with no separate compilation step.
 
 ```lisp
 (asdf:load-system "whistler/loader")
-(in-package #:whistler-loader-user)
+(in-package #:whistler-user)
 
 ;;; Struct definition -- generates both BPF and CL sides
 (whistler:defstruct call-event
@@ -62,9 +62,9 @@ sudo sbcl --load my-tracer.lisp
   time. `bpf:attach` and `bpf:map-ref` expand to runtime loader calls.
   Everything else is plain CL code that runs at load time.
 
-- **Package setup**: `whistler-loader-user` is the intended default
-  package for interactive work. It already imports the compiler and
-  loader symbols with the right shadowing in place.
+- **Package setup**: `whistler-user` is the intended default package
+  for interactive work. With the loader loaded it has the compiler,
+  loader and helper symbols, with the right shadowing in place.
 
 - **Map access**: `*bpf-session*` is a special variable bound during the
   session. Use `bpf-session-map` for named lookup:

@@ -64,7 +64,7 @@ Three entry points depending on what you're after:
    `whistler bpftrace` at your script. See [bpftrace frontend](#bpftrace-frontend).
 
 2. **Interactive Lisp** — `make repl-loader`, then work in
-   `whistler-loader-user`. Use `with-bpf-session` to compile, load, attach,
+   `whistler-user`. Use `with-bpf-session` to compile, load, attach,
    and inspect from one image. This is the intended default for writing
    Whistler programs directly.
 
@@ -83,7 +83,7 @@ Three entry points depending on what you're after:
 make        # build standalone binary
 make test   # run test suite (requires FiveAM)
 make repl   # compiler REPL in whistler-user
-make repl-loader  # compiler + loader REPL in whistler-loader-user
+make repl-loader  # compiler + loader REPL in whistler-user
 ./whistler doctor  # check local eBPF dev prerequisites
 ```
 

@@ -329,10 +329,8 @@
 (test setsockopt-helper-is-known
   "bpf_setsockopt (49) takes five arguments: ctx, level, optname,
    optval pointer, optlen."
-  (is (= 49 (cdr (assoc "SETSOCKOPT" whistler/compiler:*builtin-helpers*
-                        :test #'string=))))
-  (is (= 5 (cdr (assoc "SETSOCKOPT" whistler/compiler::*helper-arg-counts*
-                       :test #'string=)))))
+  (is (= 49 (whistler/compiler:helper-id "SETSOCKOPT")))
+  (is (equal '(5 5) (multiple-value-list (whistler/compiler:helper-arity "SETSOCKOPT")))))
 
 (defmacro with-kernel-helpers (&body body)
   "Run BODY when the running kernel's BTF describes its helpers."
@@ -340,57 +338,149 @@
        (progn ,@body)
        (skip "no readable vmlinux BTF")))
 
-(test curated-helpers-agree-with-kernel-btf
-  "The curated helper tables are the fallback when BTF is missing, so
-   they must match the kernel wherever BTF can check them. TRACE-PRINTK
-   takes fmt, fmt-size and up to three arguments; the table pins three."
+(defun read-generated-helpers (path)
+  "The *uapi-helpers* list in a file written by gen-helper-table."
+  (let ((*package* (find-package '#:whistler/compiler)))
+    (with-open-file (in path)
+      (loop for form = (read in nil in)
+            until (eq form in)
+            when (and (consp form) (eq (first form) 'defparameter))
+              return (second (third form))))))
+
+(test helper-table-matches-the-uapi-header
+  "src/helper-table.lisp is generated from bpf.h and committed. Where this
+   host has bpf.h, regenerate it and compare: every helper both know must
+   agree. Helpers only the header has mean the table is older than the
+   header, which is a note to run make helper-table, not a failure."
+  (let ((header "/usr/include/linux/bpf.h")
+        (out (format nil "/tmp/whistler-test-helpers-~d.lisp" (sb-posix:getpid))))
+    (if (not (probe-file header))
+        (skip "no /usr/include/linux/bpf.h on this host")
+        (unwind-protect
+             (progn
+               (sb-ext:run-program sb-ext:*runtime-pathname*
+                                   (list "--script"
+                                         (namestring (asdf:system-relative-pathname
+                                                      "whistler" "scripts/gen-helper-table.lisp"))
+                                         header out)
+                                   :output nil :error nil)
+               (let* ((fresh (read-generated-helpers out))
+                      (newer '()))
+                 (is (plusp (length fresh)))
+                 (dolist (entry fresh)
+                   (let ((committed (assoc (car entry) whistler/compiler:*uapi-helpers*
+                                           :test #'string=)))
+                     (if committed
+                         (is (equal entry committed)
+                             "~a: header says ~s, committed table ~s"
+                             (car entry) (cdr entry) (cdr committed))
+                         (push (car entry) newer))))
+                 (when newer
+                   (skip "~d helpers in ~a are newer than src/helper-table.lisp; run make helper-table"
+                         (length newer) header))))
+          (when (probe-file out) (delete-file out))))))
+
+(defparameter *btf-hidden-argument-helpers* '("TIMER-SET-CALLBACK")
+  "Helpers whose kernel wrapper takes an argument the program doesn't
+   pass: the verifier supplies bpf_timer_set_callback's third, aux.")
+
+(test helper-table-agrees-with-kernel-btf
+  "IDs and arities in the generated table match the running kernel's BTF
+   wherever BTF can tell. trace_printk is variadic, so BTF's five fixed
+   slots say nothing about it; a verifier-supplied argument makes BTF
+   overcount (*btf-hidden-argument-helpers*)."
   (with-kernel-helpers
-    (dolist (entry whistler/compiler:*builtin-helpers*)
+    (dolist (entry whistler/compiler:*uapi-helpers*)
       (let ((kernel (whistler/compiler:kernel-helper (car entry))))
         (when kernel
-          (is (= (car kernel) (cdr entry))
-              "~a: curated id ~d, kernel id ~d"
-              (car entry) (cdr entry) (car kernel)))))
-    (dolist (entry whistler/compiler:*helper-arg-counts*)
-      (let ((args (cdr (whistler/compiler:kernel-helper (car entry)))))
-        (when (and (listp args) (string/= (car entry) "TRACE-PRINTK"))
-          (is (= (length args) (cdr entry))
-              "~a: curated arity ~d, kernel arity ~d"
-              (car entry) (cdr entry) (length args)))))))
+          (is (= (car kernel) (getf (cdr entry) :id))
+              "~a: table id ~d, kernel id ~d"
+              (car entry) (getf (cdr entry) :id) (car kernel))
+          (when (and (listp (cdr kernel)) (not (getf (cdr entry) :variadic))
+                     (not (member (car entry) *btf-hidden-argument-helpers*
+                                  :test #'string=)))
+            (is (= (length (cdr kernel)) (length (getf (cdr entry) :args)))
+                "~a: table arity ~d, kernel arity ~d"
+                (car entry) (length (getf (cdr entry) :args)) (length (cdr kernel)))))))))
 
-(test kernel-only-helper-compiles-to-its-btf-id
-  "get_numa_node_id isn't in the curated table; BTF supplies its id."
-  (with-kernel-helpers
-    (is (null (assoc "GET-NUMA-NODE-ID" whistler/compiler:*builtin-helpers*
-                     :test #'string=)))
-    (let* ((bytes (w-body "(return (get-numa-node-id))"))
-           (call (find-opcode bytes +jmp-call+)))
-      (is (not (null call)))
-      (is (= (car (whistler/compiler:kernel-helper "GET-NUMA-NODE-ID"))
-             (nth-insn-imm bytes call))))))
+(test helper-compiles-to-its-id
+  (let* ((bytes (w-body "(return (get-numa-node-id))"))
+         (call (find-opcode bytes +jmp-call+)))
+    (is (not (null call)))
+    (is (= 42 (nth-insn-imm bytes call)))))
 
-(test kernel-only-helper-arity-is-checked
-  "BTF's arity for a helper outside the curated table is enforced."
+(test helper-newer-than-the-table-resolves-through-btf
+  "A helper the committed table lacks -- simulated by hiding one -- still
+   compiles, with the ID and arity the kernel's BTF gives."
   (with-kernel-helpers
-    (let ((message (handler-case (progn (w-body "(return (get-numa-node-id 1))") nil)
-                     (error (e) (princ-to-string e)))))
-      (is (search "expects 0 arguments, got 1" (or message ""))))))
+    (let ((whistler/compiler::*uapi-helper-index*
+            (let ((copy (make-hash-table :test 'equal)))
+              (maphash (lambda (k v) (setf (gethash k copy) v))
+                       whistler/compiler::*uapi-helper-index*)
+              (remhash "GET-NUMA-NODE-ID" copy)
+              copy)))
+      (let* ((bytes (w-body "(return (get-numa-node-id))"))
+             (call (find-opcode bytes +jmp-call+)))
+        (is (= 42 (nth-insn-imm bytes call))))
+      (is (equal '(0 0) (multiple-value-list
+                         (whistler/compiler:helper-arity "GET-NUMA-NODE-ID")))))))
 
-(test kernel-helper-never-hides-a-macro
-  "bpf_loop is a helper, but LOOP must still expand as CL's macro."
-  (with-kernel-helpers
-    (is (whistler/compiler:kernel-helper "LOOP"))
-    (is (null (whistler/compiler:builtin-helper-p 'loop)))))
+(defun compile-error-message (body)
+  (handler-case (progn (w-body body) nil)
+    (error (e) (princ-to-string e))))
 
-(test kernel-helper-stubs-carry-btf-argument-names
-  "Stubs give editors the helper's real argument list."
-  (with-kernel-helpers
-    (is (equal '(whistler::sk whistler::level whistler::optname
-                 whistler::optval whistler::optlen)
-               (progn (require :sb-introspect)
-                      (funcall (find-symbol "FUNCTION-LAMBDA-LIST" "SB-INTROSPECT")
-                               'whistler::setsockopt))))
-    (signals error (funcall 'whistler::setsockopt 1 2 3 4 5))))
+(test helper-arity-is-checked
+  "Arity comes from the prototype, and the error shows it."
+  (let ((message (or (compile-error-message "(return (get-numa-node-id 1))") "")))
+    (is (search "expects 0 arguments, got 1" message)))
+  (let ((message (or (compile-error-message
+                      "(let ((b (struct-alloc 8))) (setsockopt b 6 1001 b) (return 1))")
+                     "")))
+    (is (search "expects 5 arguments, got 4" message))
+    (is (search "(setsockopt bpf-socket level optname optval optlen)" message))
+    (is (search "long bpf_setsockopt(void *bpf_socket" message))))
+
+(test variadic-helper-takes-two-to-five-arguments
+  "bpf_trace_printk(fmt, fmt_size, ...) takes up to three more."
+  (is (search "expects 2-5 arguments, got 1"
+              (or (compile-error-message
+                   "(let ((b (struct-alloc 8))) (trace-printk b) (return 0))")
+                  "")))
+  (dolist (body '("(let ((b (struct-alloc 8))) (trace-printk b 8) (return 0))"
+                  "(let ((b (struct-alloc 8))) (trace-printk b 8 1 2 3) (return 0))"))
+    (is (null (compile-error-message body)) "~a should compile" body)))
+
+(test helper-never-hides-a-macro
+  "bpf_loop is a helper, but LOOP must still expand as CL's macro; and a
+   user's own macro named like a helper expands too."
+  (is (= 181 (whistler/compiler:helper-id "LOOP")))
+  (is (null (whistler/compiler:builtin-helper-p 'loop)))
+  (let ((pkg (make-package "WHISTLER-TEST-HELPER-MACRO" :use '())))
+    (unwind-protect
+         (let ((sym (intern "JIFFIES64" pkg)))
+           (is (whistler/compiler:builtin-helper-p sym))
+           (setf (macro-function sym) (lambda (form env) (declare (ignore form env)) 0))
+           (is (null (whistler/compiler:builtin-helper-p sym))))
+      (delete-package pkg))))
+
+(test helper-stubs-carry-the-prototype
+  "whistler/helpers gives editors each helper's argument list and C
+   prototype. whistler-user sees it; the whistler package stays clean;
+   LOOP stays CL's."
+  (require :sb-introspect)
+  (is (equal '(whistler/helpers::bpf-socket whistler/helpers::level
+               whistler/helpers::optname whistler/helpers::optval
+               whistler/helpers::optlen)
+             (funcall (find-symbol "FUNCTION-LAMBDA-LIST" "SB-INTROSPECT")
+                      'whistler/helpers:setsockopt)))
+  (is (search "long bpf_setsockopt("
+              (documentation 'whistler/helpers:setsockopt 'function)))
+  (signals error (funcall 'whistler/helpers:setsockopt 1 2 3 4 5))
+  (is (eq 'whistler/helpers:setsockopt (find-symbol "SETSOCKOPT" '#:whistler-user)))
+  ;; Test bodies are read in whistler, so the symbol may exist; no stub does.
+  (is (not (fboundp (find-symbol "SETSOCKOPT" '#:whistler))))
+  (is (eq 'cl:loop (find-symbol "LOOP" '#:whistler-user)))
+  (is (null (find-symbol "LOOP" '#:whistler/helpers))))
 
 (defun btf-ctx-fields (struct-name)
   "STRUCT-NAME's fields as the BTF resolver sees them, or NIL without BTF."
@@ -526,9 +616,9 @@
              (is (= 8 (third field)))))
       (when (probe-file path) (delete-file path)))))
 
-(test unreadable-btf-falls-back-to-the-curated-helpers
-  "BTF that exists but won't parse must act like no BTF: curated helpers
-   still resolve, kernel-only ones don't, and nothing signals."
+(test unreadable-btf-falls-back-to-the-helper-table
+  "BTF that exists but won't parse must act like no BTF: every helper in
+   the generated table still resolves, and nothing signals."
   (let ((path (format nil "/tmp/whistler-test-bad-btf-~d" (sb-posix:getpid))))
     (with-open-file (f path :direction :output :if-exists :supersede)
       (write-string "garbage" f))
@@ -536,7 +626,8 @@
          (let ((whistler::*vmlinux-btf-path* path))
            (whistler:reset-vmlinux-btf-cache)
            (is (= 5 (whistler/compiler:builtin-helper-p 'whistler::ktime-get-ns)))
-           (is (null (whistler/compiler:builtin-helper-p 'whistler::get-numa-node-id)))
+           (is (= 42 (whistler/compiler:builtin-helper-p 'whistler::get-numa-node-id)))
+           (is (null (whistler/compiler:kernel-helper "GET-NUMA-NODE-ID")))
            (finishes (whistler::install-helper-stubs)))
       (delete-file path)
       (whistler:reset-vmlinux-btf-cache))))
@@ -605,3 +696,28 @@
       (is (search "evaluate a corrected (defprog OOPS ...)" (or message "")))
       (is (= 1 (count-matches "unknown form" (or message ""))))
       (is (search "reset-compilation-state" (or message ""))))))
+
+(test book-helper-table-matches-the-helper-table
+  "The book's table of common helpers is written by hand; its IDs and
+   argument counts must be the generated table's. Rows whose count is
+   -- are reached through other forms (map-lookup, tail-call)."
+  (with-open-file (in (asdf:system-relative-pathname
+                       "whistler" "book/src/language/helpers.md"))
+    (loop for line = (read-line in nil)
+          while line
+          when (and (> (length line) 3) (string= "| `" line :end2 3))
+            do (let* ((cells (mapcar (lambda (c) (string-trim " `" c))
+                                     (uiop:split-string line :separator "|")))
+                      (name (string-upcase (second cells)))
+                      (id (parse-integer (third cells)))
+                      (args (fourth cells)))
+                 (is (eql id (whistler/compiler:helper-id name))
+                     "~a: book says id ~d, table ~s" name id
+                     (whistler/compiler:helper-id name))
+                 (unless (string= args "--")
+                   (multiple-value-bind (min max) (whistler/compiler:helper-arity name)
+                     (is (string= args (if (= min max)
+                                           (format nil "~d" min)
+                                           (format nil "~d--~d" min max)))
+                         "~a: book says ~a arguments, table ~d-~d"
+                         name args min max)))))))

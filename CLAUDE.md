@@ -30,6 +30,8 @@ Pipeline: **source** → macro expansion → **lowering** (src/lower.lisp) → S
 |------|---------|
 | `src/packages.lisp` | Package definitions and exports |
 | `src/bpf.lisp` | BPF instruction encoding, constants, opcodes |
+| `src/helper-table.lisp` | **Generated** (`make helper-table`) from `linux/bpf.h`: every BPF helper's ID, argument names, C prototype. Committed; don't edit |
+| `src/helpers.lisp` | Fills the `whistler/helpers` package with one documentation stub per helper |
 | `src/compiler.lisp` | Macro expansion (`whistler-macroexpand`), constant folding, **shared definitions** (helpers, constants, builtins, kfunc registry, context struct layouts, BTF resolver hook — single source of truth for both frontends and the loader) |
 | `src/ir.lisp` | SSA IR data structures (`ir-insn`, `basic-block`, `ir-program`) |
 | `src/lower.lisp` | Lowering from surface language to SSA IR |
@@ -56,6 +58,8 @@ Pipeline: **source** → macro expansion → **lowering** (src/lower.lisp) → S
 - `whistler/elf` — ELF output
 - `whistler/btf` — BTF and BTF.ext encoding
 - `whistler` — User-facing surface language (programs use `(in-package #:whistler)`)
+- `whistler/helpers` — one exported documentation stub per BPF helper (editor arglists only; helper calls compile by name in any package)
+- `whistler-user` — the interactive package: uses `whistler` and `whistler/helpers`, and `whistler/loader` once the loader loads; `whistler-loader-user` is a nickname for it
 
 ## Surface Language
 
@@ -104,7 +108,7 @@ Pure CL BPF loader — no libbpf, no CFFI. ASDF system `whistler/loader`. Key AP
 
 `deftracepoint` reads tracepoint format files from tracefs at macroexpand time: `(deftracepoint sched/sched-switch prev-pid prev-state next-pid)` → generates `(tp-prev-pid)` etc. `import-kernel-struct` reads `/sys/kernel/btf/vmlinux`: `(import-kernel-struct task_struct pid tgid)` → generates `(task-struct-pid ptr)` etc.
 
-BPF helpers also come from vmlinux BTF: `btf-helper-table` (`src/vmlinux.lisp`) reads every ID from `enum bpf_func_id` and each helper's arity and argument names from its `BPF_CALL_n` wrapper FUNC (`bpf_<name>`, five u64 params, unused ones named `__ur_N`), installed as `*helper-btf-resolver*`. The curated `*builtin-helpers*` / `*helper-arg-counts*` tables win where they have an entry and are the only source without BTF; a test checks them against the running kernel. BTF-only helpers never shadow a macro (`bpf_loop` vs `cl:loop`). `install-helper-stubs` defines a documentation function per helper in `whistler` so SLIME shows real arglists.
+BPF helpers come from `src/helper-table.lisp` (`*uapi-helpers*`: every helper's ID, argument names and C prototype), generated from `linux/bpf.h` by `scripts/gen-helper-table.lisp` (`make helper-table`) and committed — users never run the script. Helpers newer than that table come from vmlinux BTF: `btf-helper-table` (`src/vmlinux.lisp`) reads IDs from `enum bpf_func_id` and arity from each `BPF_CALL_n` wrapper FUNC (`bpf_<name>`, five u64 params, unused ones named `__ur_N`; it can overcount — `bpf_timer_set_callback`'s wrapper has a verifier-supplied `aux`), installed as `*helper-btf-resolver*`. Look helpers up with `helper-id`/`helper-arity`/`helper-arg-names`/`helper-prototype` (`compiler.lisp`); a macro always wins over a helper name (`bpf_loop` vs `cl:loop`). Tests check the table against bpf.h (when installed), BTF, and the book's helper table. `src/helpers.lisp` fills the `whistler/helpers` package with one exported documentation stub per helper, for SLIME arglists.
 
 Permissions: `CAP_BPF` + `CAP_PERFMON` loads/attaches **tracing** programs (kprobe, tracepoint, perf_event). **Networking** programs (XDP, TC/sched_cls) additionally need `CAP_NET_ADMIN` — without it, `BPF_PROG_LOAD` fails with `EPERM` (not a verifier rejection). Use `sudo setcap cap_bpf,cap_perfmon,cap_net_admin+ep /usr/bin/sbcl` instead of root to cover both. Tracepoint format files need `chmod a+r`. Note: `make test-torture`'s `has-cap-bpf-p` probes by loading a trivial *XDP* program, so with only `cap_bpf,cap_perfmon` it reports no-cap and the suite verifies compilation but **skips** the kernel-load assertions.
 
@@ -131,7 +135,7 @@ section). Two ways to get the fast path:
 
 Protocol headers: Ethernet, IPv4, IPv6, TCP, UDP, ICMP with constants and `with-packet`/`with-tcp`/`with-udp` parsing macros. TC (sched_cls) programs use `with-tc-packet`/`with-tc-tcp`/`with-tc-udp` (same API, `__sk_buff` offsets, `TC_ACT_OK`/`TC_ACT_SHOT` return codes).
 
-Types: `u8`, `u16`, `u32`, `u64`. The `whistler` package shadows `case`, `defstruct`, `incf`, and `decf` from CL. Standalone BPF source files use `(in-package #:whistler)` which avoids conflicts. To use Whistler from another package, add `:shadowing-import-from`:
+Types: `u8`, `u16`, `u32`, `u64`. The `whistler` package shadows `case`, `defstruct`, `incf`, and `decf` from CL. Standalone BPF source files use `(in-package #:whistler)` which avoids conflicts. To use Whistler from another package, add `:shadowing-import-from` (or use `uiop:define-package` with `(:mix #:whistler #:whistler/helpers #:cl)`):
 
 ```lisp
 (defpackage #:my-bpf

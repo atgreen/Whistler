@@ -51,16 +51,22 @@ listed win each conflict:
 
 ```lisp
 (uiop:define-package #:my-probes
-  (:mix #:whistler #:cl))
+  (:mix #:whistler #:whistler/helpers #:whistler/loader #:cl))
 ```
 
 Or, with plain `defpackage`, shadow the four by hand:
 
 ```lisp
 (defpackage #:my-probes
-  (:use #:cl #:whistler)
+  (:use #:cl #:whistler #:whistler/helpers #:whistler/loader)
   (:shadowing-import-from #:whistler #:case #:defstruct #:incf #:decf))
 ```
+
+`whistler/helpers` and `whistler/loader` are optional. `whistler/loader`
+needs the loader system loaded. `whistler/helpers` gives your editor
+each BPF helper's argument list (see [BPF Helpers](../language/helpers.md));
+helper calls compile without it. Neither conflicts with CL or Whistler.
+`whistler-user` is set up this way already.
 
 Either way, `case`, `defstruct`, `incf` and `decf` in that package are
 Whistler's, so ordinary Lisp code in it needs care:
@@ -78,11 +84,13 @@ The loader is a separate ASDF system that depends on the compiler:
 
 ```lisp
 (asdf:load-system "whistler/loader")
-(in-package #:whistler-loader-user)
+(in-package #:whistler-user)
 ```
 
-This gives you `with-bpf-session`, `with-bpf-object`, ring buffer
-consumers, and map accessors -- all in pure Common Lisp.
+Loading the loader adds it to `whistler-user`, which then has
+`with-bpf-session`, `with-bpf-object`, ring buffer consumers, and map
+accessors -- all in pure Common Lisp. (`whistler-loader-user`, the
+package's old name, still works.)
 
 Or use the Makefile:
 

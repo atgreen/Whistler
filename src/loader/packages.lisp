@@ -53,6 +53,15 @@
    #:bpf-program-load-error-attempt-errors
    #:bpf-program-load-error-log-buf-size))
 
-(defpackage #:whistler-loader-user
-  (:use #:cl #:whistler #:whistler/loader)
-  (:shadowing-import-from #:whistler #:incf #:decf #:case #:defstruct))
+;;; whistler-user is defined with the compiler, which can't name the
+;;; loader, so the loader adds itself when it loads. A helper stub that
+;;; shares a name with a loader export gives way to it.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (let ((user (find-package '#:whistler-user))
+        (helpers (find-package '#:whistler/helpers)))
+    (do-external-symbols (sym '#:whistler/loader)
+      (let ((visible (find-symbol (symbol-name sym) user)))
+        (when (and visible (not (eq visible sym))
+                   (eq (symbol-package visible) helpers))
+          (shadowing-import sym user))))
+    (use-package '#:whistler/loader user)))

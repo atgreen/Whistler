@@ -78,8 +78,9 @@
 
 (defpackage #:whistler/compiler
   (:use #:cl #:whistler/bpf)
-  (:export #:whistler-error #:*helper-arg-counts*
-           #:*helper-btf-resolver* #:kernel-helper #:helper-arg-count
+  (:export #:whistler-error
+           #:*uapi-helpers* #:*helper-btf-resolver* #:kernel-helper
+           #:helper-id #:helper-arity #:helper-arg-names #:helper-prototype
            #:make-compilation-unit #:cu-insns #:cu-maps
            #:cu-section #:cu-name #:cu-license #:cu-map-relocs #:cu-core-relocs #:cu-kfunc-relocs
            #:whistler-macroexpand #:constant-fold-sexpr #:resolve-map-type
@@ -190,6 +191,15 @@
            ;; Typed kernel struct pointers
            #:typed-ptr #:strip-typed-ptr #:check-struct-ptr-type))
 
+(defpackage #:whistler/helpers
+  (:use)
+  (:documentation "One exported function per BPF helper, for editor argument
+   lists and documentation; filled in by src/helpers.lisp. Compiling doesn't
+   need it: helper calls are recognized by name in any package."))
+
+;;; The one package for interactive use. whistler/loader adds itself here
+;;; when it loads; whistler-loader-user is the name it used to have.
 (defpackage #:whistler-user
-  (:use #:cl #:whistler)
+  (:use #:cl #:whistler #:whistler/helpers)
+  (:nicknames #:whistler-loader-user)
   (:shadowing-import-from #:whistler #:incf #:decf #:case #:defstruct))

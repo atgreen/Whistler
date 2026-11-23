@@ -1,7 +1,7 @@
 SBCL ?= sbcl
 SBCL_FLAGS = --noinform --non-interactive
 
-.PHONY: all test test-torture check clean examples repl repl-loader bench \
+.PHONY: all test test-torture check clean examples repl repl-loader bench helper-table \
         bpftrace-parse-test bpftrace-runtime-test bpftrace-testprogs
 
 all: whistler
@@ -126,7 +126,13 @@ repl-loader:
 		--eval '(require :asdf)' \
 		--eval '(push #p"./" asdf:*central-registry*)' \
 		--eval '(asdf:load-system "whistler/loader")' \
-		--eval '(in-package #:whistler-loader-user)'
+		--eval '(in-package #:whistler-user)'
+
+# Regenerate src/helper-table.lisp from the kernel's UAPI header. The output
+# is committed; run this when a newer kernel adds helpers.
+BPF_H ?= /usr/include/linux/bpf.h
+helper-table:
+	$(SBCL) --script scripts/gen-helper-table.lisp $(BPF_H) src/helper-table.lisp
 
 clean:
 	rm -f whistler
