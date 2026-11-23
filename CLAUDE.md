@@ -16,7 +16,7 @@ sbcl --noinform --non-interactive \
 # Use whistler::disassemble-cu on the compilation-unit returned by compile-to-elf
 ```
 
-`compile-file*` and `with-bpf-session` automatically isolate compilation state. When using `compile-to-elf` directly in the REPL, call `(reset-compilation-state)` between separate compilations to clear accumulated maps/programs/structs.
+`compile-file*` and `with-bpf-session` automatically isolate compilation state. When using `compile-to-elf` directly in the REPL, call `(reset-compilation-state)` between separate compilations to clear accumulated maps/programs/structs. Re-evaluating a `defmap`/`defprog` replaces the same-named entry in place (`replace-named-definition`, with a `redefinition-warning` style warning), and `compile-to-elf` wraps each program's error with its `defprog` name.
 
 Run the test suite with `make test` (FiveAM, ASDF system `whistler/tests`, sources in `tests/`). `make test-torture` additionally loads compiled programs into the kernel (needs CAP_BPF). For codegen changes, also compare instruction counts and disassembly output.
 

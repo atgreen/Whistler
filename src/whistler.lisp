@@ -27,6 +27,27 @@
 (defvar *programs* '()
   "Program definitions for the current compilation.")
 
+(define-condition redefinition-warning (style-warning simple-condition) ()
+  (:documentation "A defmap or defprog replaced an earlier one of the same name."))
+
+(defun replace-named-definition (definition definitions)
+  "DEFINITIONS with DEFINITION in place of the entry of the same name, or
+   with DEFINITION added if there is none. Re-evaluating a defmap or
+   defprog replaces it where it stands, as defun does, so a corrected
+   definition displaces a broken one without moving map indices or
+   program sections."
+  (let ((pos (position (symbol-name (first definition)) definitions
+                       :key (lambda (d) (symbol-name (first d)))
+                       :test #'string=)))
+    (if pos
+        (let ((copy (copy-list definitions)))
+          (warn 'redefinition-warning
+                :format-control "redefining ~a"
+                :format-arguments (list (first definition)))
+          (setf (nth pos copy) definition)
+          copy)
+        (cons definition definitions))))
+
 ;;; Byte encoding helpers for struct decode/encode (no external deps)
 
 (defun bpf-bytes-u32 (bytes offset)
@@ -495,12 +516,14 @@
                (or (not (eql key-size 0)) (and (not value-type) (not (eql vs 0)))))
       (warn "defmap ~a: ringbuf maps don't use :key-size or :value-size (they will be ignored)"
             name))
-    `(push (list ',name :type ,type :key-size ,key-size
-                        :value-size ,vs
-                        ,@(when value-type `(:value-type ',value-type))
-                        :max-entries ,max-entries
-                        :map-flags ,map-flags)
-           *maps*)))
+    `(setf *maps*
+           (replace-named-definition
+            (list ',name :type ,type :key-size ,key-size
+                         :value-size ,vs
+                         ,@(when value-type `(:value-type ',value-type))
+                         :max-entries ,max-entries
+                         :map-flags ,map-flags)
+            *maps*))))
 
 (defmacro defprog (name (&key (type :xdp) (section nil) (license "GPL"))
                    &body body)
@@ -519,8 +542,10 @@
                  (cdr (assoc type '((:sock-ops . "sockops"))))
                  (string-downcase (symbol-name type))))
         (wrapped-body (wrap-implicit-return body)))
-    `(push (list ',name :type ,type :section ,sec :license ,license :body ',wrapped-body)
-           *programs*)))
+    `(setf *programs*
+           (replace-named-definition
+            (list ',name :type ,type :section ,sec :license ,license :body ',wrapped-body)
+            *programs*))))
 
 (defun %kfunc-type-spec (spec)
   "Translate a defkfunc surface type into a *builtin-kfuncs* type-spec.
@@ -583,6 +608,17 @@
                       sigs)))))))
     (nreverse sigs)))
 
+(defmacro compiling-program (name &body body)
+  "Run BODY, the compilation of defprog NAME, so that an error says which
+   program failed. In a REPL session *programs* holds every defprog
+   evaluated so far, so the culprit may be one written long ago."
+  `(handler-case (progn ,@body)
+     (error (e)
+       (error "~&~%  while compiling (defprog ~a ...):~a~
+               ~&  To replace it, evaluate a corrected (defprog ~a ...); ~
+               to drop every definition, call (reset-compilation-state).~%"
+              ,name e ,name))))
+
 (defun compile-to-elf (output-path &key maps programs)
   "Compile maps and programs to an ELF object file.
    Supports multiple programs — each gets its own ELF section."
@@ -597,8 +633,9 @@
     (let ((compiled-units
            (mapcar (lambda (prog-spec)
                      (destructuring-bind (name &key type section license body) prog-spec
-                       (let ((cu (compile-program section license maps body
-                                                  :prog-type type)))
+                       (let ((cu (compiling-program name
+                                   (compile-program section license maps body
+                                                    :prog-type type))))
                          (setf (cu-name cu)
                                (substitute #\_ #\-
                                            (string-downcase (symbol-name name))))

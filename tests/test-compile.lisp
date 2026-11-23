@@ -552,3 +552,56 @@
                             nil)
                    (error (e) (princ-to-string e)))))
     (is (search ":sock-ops" (or message "")))))
+
+(test redefining-a-defprog-replaces-it
+  "Interactive use: re-evaluating a fixed defprog must replace the broken
+   one, as defun does, not leave it there to break compile-to-elf."
+  (let ((whistler::*programs* '()))
+    (eval (first (read-whistler-forms "(defprog a (:type :xdp) (no-such-form))")))
+    (eval (first (read-whistler-forms "(defprog b (:type :xdp) XDP_DROP)")))
+    (let ((warned nil))
+      (handler-bind ((whistler::redefinition-warning
+                       (lambda (c) (setf warned t) (muffle-warning c))))
+        (eval (first (read-whistler-forms "(defprog a (:type :xdp) XDP_PASS)"))))
+      (is-true warned "redefinition is a style warning, as for defun"))
+    (is (equal '("B" "A") (mapcar (lambda (p) (symbol-name (first p)))
+                                  whistler::*programs*))
+        "still two programs, A keeping its place")
+    (is (search "XDP_PASS" (prin1-to-string (getf (rest (second whistler::*programs*)) :body))))
+    (finishes (whistler::compile-to-elf
+               (format nil "/tmp/whistler-test-redef-~d.o" (sb-posix:getpid))))
+    (delete-file (format nil "/tmp/whistler-test-redef-~d.o" (sb-posix:getpid)))))
+
+(test redefining-a-defmap-replaces-it
+  (let ((whistler::*maps* '()))
+    (eval (first (read-whistler-forms
+                  "(defmap m :type :hash :key-size 4 :value-size 4 :max-entries 8)")))
+    (eval (first (read-whistler-forms
+                  "(defmap n :type :array :key-size 4 :value-size 8 :max-entries 1)")))
+    (handler-bind ((whistler::redefinition-warning #'muffle-warning))
+      (eval (first (read-whistler-forms
+                    "(defmap m :type :hash :key-size 4 :value-size 8 :max-entries 64)"))))
+    (is (equal '("N" "M") (mapcar (lambda (m) (symbol-name (first m))) whistler::*maps*)))
+    (is (= 64 (getf (rest (second whistler::*maps*)) :max-entries)))))
+
+(defun count-matches (needle haystack)
+  (loop for start = 0 then (1+ pos)
+        for pos = (search needle haystack :start2 start)
+        while pos count t))
+
+(test compile-to-elf-names-the-failing-program
+  "With definitions accumulated from a REPL session, the error must say
+   which defprog to fix, and how to drop one that is no longer wanted."
+  (let ((whistler::*programs* '())
+        (whistler::*maps* '()))
+    (eval (first (read-whistler-forms "(defprog fine (:type :xdp) XDP_PASS)")))
+    (eval (first (read-whistler-forms "(defprog oops (:type :xdp) (no-such-form 1))")))
+    (let ((message (handler-case
+                       (progn (whistler::compile-to-elf "/tmp/whistler-test-never-written.o")
+                              nil)
+                     (error (e) (princ-to-string e)))))
+      (is (search "OOPS" (or message "")))
+      (is (search "unknown form: NO-SUCH-FORM" (or message "")))
+      (is (search "evaluate a corrected (defprog OOPS ...)" (or message "")))
+      (is (= 1 (count-matches "unknown form" (or message ""))))
+      (is (search "reset-compilation-state" (or message ""))))))

@@ -30,6 +30,15 @@ The loader loads it with the right program type and attaches it with
 automatically. This is the program type `bpf_setsockopt` needs — see
 `examples/sockops-initial-window.lisp`.
 
+#### Redefining `defprog` and `defmap` at the REPL
+
+Evaluating a `defprog` or `defmap` again now replaces the earlier
+definition of that name in place, as `defun` does, with a `redefining
+NAME` style warning. Before, it added a second copy, so once a broken
+program had been evaluated, every later `compile-to-elf` failed on it
+until `(reset-compilation-state)`. Compile errors from `compile-to-elf`
+now also name the `defprog` they came from.
+
 #### `setf` on `load`
 
 `(setf (load u32 ptr 4) v)` is now the same store as `(store u32 ptr 4 v)`,

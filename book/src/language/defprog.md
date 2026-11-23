@@ -120,6 +120,29 @@ for bundling related programs:
   XDP_PASS)
 ```
 
+## Redefining
+
+At the REPL, `defprog` and `defmap` behave like `defun`. Evaluating one
+again under the same name replaces the earlier definition where it
+stands, so its section and map index don't move. The next
+`compile-to-elf` sees only the new version. As with `defun`, a
+redefinition signals a style warning (`redefining NAME`), which also
+catches the same name used twice in one file.
+
+```lisp
+(defprog count (:type :xdp) (incf (getmap hits 0)) (oops) XDP_PASS)
+(compile-to-elf "count.bpf.o")   ; error: while compiling (defprog COUNT ...)
+(defprog count (:type :xdp) (incf (getmap hits 0)) XDP_PASS)
+(compile-to-elf "count.bpf.o")   ; compiles the corrected COUNT
+```
+
+A compile error names the `defprog` it came from, which matters at the
+REPL, where every program evaluated so far is compiled again. Renaming a
+program leaves the old name defined. To start over, call
+`(reset-compilation-state)`, which drops every map, program and struct.
+`compile-file*` and `with-bpf-session` start from an empty state
+automatically.
+
 ## Full Example
 
 A minimal tracepoint program that records events to a ring buffer:
