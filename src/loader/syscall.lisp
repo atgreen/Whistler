@@ -37,11 +37,16 @@
 
 (define-condition bpf-verifier-error (bpf-program-load-error) ())
 
-;;; ========== Syscall numbers (x86-64) ==========
+;;; ========== Syscall numbers ==========
+;;; x86-64 has its own table; aarch64 uses the generic asm-generic/unistd.h one.
 
-(defconstant +sys-bpf+ 321)
-(defconstant +sys-perf-event-open+ 298)
-(defconstant +sys-ioctl+ 16)
+#-(or x86-64 arm64)
+(error "whistler/loader needs syscall numbers for this architecture ~
+        (only x86-64 and aarch64 are supported).")
+
+(defconstant +sys-bpf+ #+x86-64 321 #+arm64 280)
+(defconstant +sys-perf-event-open+ #+x86-64 298 #+arm64 241)
+(defconstant +sys-ioctl+ #+x86-64 16 #+arm64 29)
 
 ;;; ========== BPF commands ==========
 

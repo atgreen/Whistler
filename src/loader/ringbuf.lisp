@@ -8,9 +8,15 @@
 
 ;;; ========== Epoll constants ==========
 
-(defconstant +sys-epoll-create1+ 291)
-(defconstant +sys-epoll-ctl+ 233)
-(defconstant +sys-epoll-wait+ 232)
+;; aarch64 has no epoll_wait, only epoll_pwait; with a NULL sigmask
+;; the two behave the same, so both architectures call epoll_pwait.
+(defconstant +sys-epoll-create1+ #+x86-64 291 #+arm64 20)
+(defconstant +sys-epoll-ctl+ #+x86-64 233 #+arm64 21)
+(defconstant +sys-epoll-pwait+ #+x86-64 281 #+arm64 22)
+;; struct epoll_event is packed (12 bytes) on x86-64 only; elsewhere
+;; the u64 data field is 8-aligned, making it 16 bytes with data at 8.
+(defconstant +epoll-event-size+ #+x86-64 12 #-x86-64 16)
+(defconstant +epoll-event-data-offset+ #+x86-64 4 #-x86-64 8)
 (defconstant +epoll-ctl-add+ 1)
 (defconstant +epollin+ 1)
 (defconstant +epoll-cloexec+ #x80000)
@@ -64,9 +70,10 @@
       (error 'bpf-error :context "epoll_create1" :errno (sb-alien:get-errno)))
 
     ;; Add map fd to epoll
-    (let ((event-buf (make-array 12 :element-type '(unsigned-byte 8) :initial-element 0)))
-      (put-u32 event-buf 0 +epollin+)  ; events
-      (put-u32 event-buf 4 map-fd)     ; data.fd
+    (let ((event-buf (make-array +epoll-event-size+ :element-type '(unsigned-byte 8)
+                                                     :initial-element 0)))
+      (put-u32 event-buf 0 +epollin+)                       ; events
+      (put-u32 event-buf +epoll-event-data-offset+ map-fd)  ; data.fd
       (sb-sys:with-pinned-objects (event-buf)
         (let ((ret (syscall +sys-epoll-ctl+ epoll-fd +epoll-ctl-add+
                             map-fd (sb-sys:vector-sap event-buf))))
@@ -109,12 +116,14 @@
 (defun ring-poll (consumer &key (timeout-ms 100))
   "Wait for ring buffer events, then consume them. Returns event count."
   (check-ring-consumer-open consumer "ring-poll")
-  (let ((event-buf (make-array 12 :element-type '(unsigned-byte 8) :initial-element 0)))
+  (let ((event-buf (make-array +epoll-event-size+ :element-type '(unsigned-byte 8)
+                                                   :initial-element 0)))
     (sb-sys:with-pinned-objects (event-buf)
-      (let ((ret (syscall +sys-epoll-wait+
+      (let ((ret (syscall +sys-epoll-pwait+
                           (ring-consumer-epoll-fd consumer)
                           (sb-sys:vector-sap event-buf)
-                          1 timeout-ms)))
+                          1 timeout-ms
+                          0 8)))  ; no sigmask
         (cond
           ((> ret 0) (ring-consume consumer))
           ((= ret 0) 0)  ; timeout
